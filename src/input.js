@@ -1,29 +1,54 @@
 // キーボード / ゲームパッド / タッチをひとつの入力にまとめる
+import { P } from './params.js';
 const down = new Set();
-export const touch = { steer: 0, tuck: 0, brake: 0, slide: false };
+// タッチ: 画面の左右で重心移動、下部または下スワイプでその側のスライド、両側でブレーキ、離すとタック
+const fingers = new Map();       // pointerId → {side, slide, top, low}
+let touchMode = false, bothSince = 0;
+function track(f, e, box) {
+  const x = (e.clientX - box.left) / box.width, y = e.clientY, bottom = (y - box.top) / box.height > 1 - P.touchZone;
+  if (Math.abs(x - 0.5) > 0.03 || !f.side) f.side = x < 0.5 ? -1 : 1;      // 中央付近では左右がばたつかないようにする
+  if (!f.slide) { f.top = Math.min(f.top, y); if (bottom || y - f.top > P.touchSwipe) { f.slide = true; f.low = y; } }
+  else { f.low = Math.max(f.low, y); if (!bottom && f.low - y > P.touchSwipe * 0.8) { f.slide = false; f.top = y; } }   // 上へ戻すと重心移動に戻る
+}
+function readTouch() {
+  if (!touchMode) return { steer: 0, tuck: 0, brake: 0, slide: false };
+  const all = [...fingers.values()], sl = all.filter(f => f.slide).at(-1), last = all.at(-1);
+  const both = !sl && all.some(f => f.side < 0) && all.some(f => f.side > 0);
+  if (!both) bothSince = 0; else bothSince ||= performance.now();
+  const brake = both && performance.now() - bothSince >= P.touchBoth * 1000;
+  return { steer: brake ? 0 : (sl || last)?.side || 0, tuck: last ? 0 : 1, brake: brake ? 1 : 0, slide: !!sl };
+}
+let shown = '';
+function paintTouch(t) {
+  const key = [t.steer, t.slide, t.brake, P.touchZone].join(); if (key === shown) return; shown = key;
+  const z = document.getElementById('touch'); z.style.setProperty('--zone', P.touchZone * 100 + '%');
+  for (const [id, side] of [['L', -1], ['R', 1]]) { const on = t.steer === side || t.brake; document.getElementById('lean' + id).classList.toggle('on', !!on && !t.slide); document.getElementById('slide' + id).classList.toggle('on', on && t.slide); }
+}
 const pads = () => { try { return navigator.getGamepads?.() || []; } catch { return []; } };
 const typing = e => /^(TEXTAREA|SELECT)$/.test(e.target.tagName) || (e.target.tagName === 'INPUT' && e.target.type !== 'range');
 export function initInput(onKey) {
   addEventListener('keydown', e => {
     if (typing(e) || (e.target.type === 'range' && /^Arrow/.test(e.code))) return;
     if (/^(Arrow|Space|Tab)/.test(e.code) && !(e.code === 'Space' && e.target.tagName === 'BUTTON' && !document.body.classList.contains('riding'))) e.preventDefault();
-    if (!e.repeat) onKey(e.code, e); down.add(e.code);
+    if (!e.repeat) onKey(e.code, e); down.add(e.code); touchMode = false;
   });
   addEventListener('keyup', e => { down.delete(e.code); if (e.code === 'Space' && document.body.classList.contains('riding')) e.preventDefault(); });
-  addEventListener('blur', () => down.clear());
-  // 左半分をドラッグで操舵
-  const zone = document.getElementById('steer'), knob = document.getElementById('knob'); let id = null, x0 = 0;
-  zone.addEventListener('pointerdown', e => { id = e.pointerId; x0 = e.clientX; zone.setPointerCapture(id); knob.style.cssText = `left:${e.clientX}px;top:${e.clientY}px;opacity:1`; });
-  zone.addEventListener('pointermove', e => { if (e.pointerId !== id) return; touch.steer = Math.max(-1, Math.min(1, (e.clientX - x0) / 62)); knob.style.setProperty('--x', touch.steer * 34 + 'px'); });
-  const end = e => { if (e.pointerId === id) { id = null; touch.steer = 0; knob.style.opacity = 0; knob.style.setProperty('--x', '0px'); } }; zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
-  for (const [n, on, off] of [['tuck', 1, 0], ['brake', 1, 0], ['slide', true, false]]) { const b = document.getElementById('t-' + n); const set = v => e => { e.preventDefault(); touch[n] = v; b.classList.toggle('on', !!v); if (v) b.setPointerCapture(e.pointerId); }; b.addEventListener('pointerdown', set(on)); for (const u of ['pointerup', 'pointercancel']) b.addEventListener(u, set(off)); }
+  addEventListener('blur', () => { down.clear(); fingers.clear(); });
+  const zone = document.getElementById('touch');
+  zone.addEventListener('pointerdown', e => { e.preventDefault(); touchMode = true; try { zone.setPointerCapture(e.pointerId); } catch { /* 既に離れた */ } const f = { side: 0, slide: false, top: e.clientY, low: e.clientY }; fingers.set(e.pointerId, f); track(f, e, zone.getBoundingClientRect()); });
+  zone.addEventListener('pointermove', e => { const f = fingers.get(e.pointerId); if (f) track(f, e, zone.getBoundingClientRect()); });
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(n, e => fingers.delete(e.pointerId));
+  zone.addEventListener('contextmenu', e => e.preventDefault());
+  if (matchMedia('(pointer: coarse)').matches) touchMode = true;
+  addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { touchMode = true; document.body.classList.add('touch'); } }, true);
 }
 const k = (...c) => c.some(q => down.has(q));
 let padPrev = false;
 export function readInput() {
+  const touch = readTouch(); paintTouch(touch);
   let steer = (k('ArrowRight', 'KeyD') ? 1 : 0) - (k('ArrowLeft', 'KeyA') ? 1 : 0) + touch.steer, tuck = Math.max(k('ArrowUp', 'KeyW') ? 1 : 0, touch.tuck), brake = Math.max(k('ArrowDown', 'KeyS') ? 1 : 0, touch.brake), slide = k('Space', 'ShiftLeft', 'ShiftRight') || touch.slide;
   let start = false;
-  for (const g of pads()) if (g && g.mapping === 'standard') { const a = g.axes[0]; if (Math.abs(a) > 0.12) steer += Math.sign(a) * ((Math.abs(a) - 0.12) / 0.88) ** 1.3; tuck = Math.max(tuck, g.buttons[7].value); brake = Math.max(brake, g.buttons[6].value); slide ||= g.buttons[0].pressed || g.buttons[2].pressed; start ||= g.buttons[9].pressed; }
+  for (const g of pads()) if (g && g.mapping === 'standard') { if (g.buttons.some(b => b.pressed)) touchMode = false; const a = g.axes[0]; if (Math.abs(a) > 0.12) steer += Math.sign(a) * ((Math.abs(a) - 0.12) / 0.88) ** 1.3; tuck = Math.max(tuck, g.buttons[7].value); brake = Math.max(brake, g.buttons[6].value); slide ||= g.buttons[0].pressed || g.buttons[2].pressed; start ||= g.buttons[9].pressed; }
   const pressed = start && !padPrev; padPrev = start;
   return { steer: Math.max(-1, Math.min(1, steer)), tuck, brake, slide, start: pressed };
 }

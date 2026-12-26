@@ -26,7 +26,7 @@
       <div><dt>R / Esc</dt><dd>最初から / 一時停止</dd></div>
     </dl>
     <p class="tip">速度が黄色になったら、曲がりきれない合図。スライドで抜けよう。</p>
-    <p class="touchhelp">画面の左側をドラッグで曲がる。右側のボタンでタック、スライド、ブレーキ。</p>
+    <p class="touchhelp">画面の左右をタッチでその方向へ曲がる。下部をタッチか、触れたまま指を下げるとスライド。離すとタックで加速、両側タッチでブレーキ。</p>
   </section>
 
   <section id="hud" hidden>
@@ -36,8 +36,7 @@
     <div class="wob"><span>ふらつき</span><i><em id="wob"></em></i></div>
     <div class="spd"><p><b id="speed">0</b><span>km/h</span></p><div class="flow"><span>FLOW</span><i><em id="flow"></em></i></div><span id="miss">ノーミス</span></div>
     <button id="b-pause" aria-label="一時停止"><i></i><i></i></button>
-    <div id="steer"></div><div id="knob"></div>
-    <div class="pads"><button id="t-brake">ブレーキ</button><button id="t-slide">スライド</button><button id="t-tuck">タック</button></div>
+    <div id="touch"><i id="leanL" class="lean"></i><i id="leanR" class="lean"></i><span id="slideL">スライド</span><span id="slideR">スライド</span></div>
   </section>
 
   <section id="pause" class="sheet" hidden><h2>一時停止</h2><div class="go"><button id="b-resume" class="main">続ける</button><button id="b-restart">最初から</button></div></section>
