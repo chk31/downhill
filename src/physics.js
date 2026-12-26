@@ -1,38 +1,35 @@
 // 走りの本体。描画に依存しないので node でも回せる (tools/simulate.mjs)
-import { track, frame, locate, limit, HALF, START } from './track.js';
+import { track, frame, locate, limit, sideType, START } from './track.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const ease = (r, dt) => 1 - Math.exp(-r * dt);
 const G = 9.81;
 
-// 車: trig を越えたら ahead m 先に出現。v<0 は対向車（右車線）、v>0 は同方向（左車線）
-const CARS = [[330, 230, -9], [640, 90, 8], [1010, 240, -10], [1330, 100, 9], [1700, 230, -9], [2330, 110, 9],
-  [2560, 280, -12], [2850, 130, 11], [3040, 300, -12], [3330, 210, -9]];
-// コーン: [s, lat開始, lat終了, 個数]
-const CONES = [[520, -4, -1, 4], [900, 4, 1, 4], [1240, -4, -0.6, 4], [1690, 4, 1, 5], [2110, -4, -1, 4],
-  [2470, -4, 0, 5], [2760, 4, 0.5, 5], [2960, -4, -0.5, 5], [4130, -4, -0.8, 4], [4200, 4, 0.8, 4]];
+/** その地点で使えるグリップ。電脳コースの深いバンクは体を支えてくれる */
+export const gripAt = (f, P) => P.grip + Math.max(0, Math.abs(f.bank) - 0.09) * G * 3;
+const SIZE = { small: [1.5, 0.75], car: [2.1, 1.15] };     // 当たり判定 [前後, 左右]
 
 /** この先のコーナーを今の速度のまま立ち姿勢で曲がれないとき、超過分 (m/s) を返す */
 export function overspeed(r, P) {
   let over = 0;
-  for (let d = 0; d < 6 + r.v * 1.3; d += 5) over = Math.max(over, r.v - Math.sqrt(P.grip * 0.8 / Math.max(1e-4, Math.abs(frame(r.s + d).k) * (1 - P.assist))));
+  for (let d = 0; d < 6 + r.v * 1.3; d += 5) { const f = frame(r.s + d); over = Math.max(over, r.v - Math.sqrt(gripAt(f, P) * 0.8 / Math.max(1e-4, Math.abs(f.k) * (1 - P.assist)))); }
   return over;
 }
 
 export function newRun(s = START, v = 5) {
-  const f = frame(s), lat = -1.6;
+  const f = frame(s), lat = -0.35 * f.half, C = track.course;
   return {
     x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s, lat, idx: f.i, f,
     lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
     mode: 'ride', bail: 0, safe: 0, off: false, time: 0, misses: 0, top: 0, near: 0, dist: 0, splits: [], started: false, done: false,
-    cars: CARS.map(c => ({ trig: c[0], ahead: c[1], v: c[2], on: false, gone: false, s: 0, lat: c[2] > 0 ? -2.3 : 2.3, passed: false })),
-    cones: CONES.flatMap(([cs, a, b, n]) => Array.from({ length: n }, (_, i) => ({ s: cs + i * 2.2, lat: a + (b - a) * i / (n - 1), hit: false, passed: false }))),
+    cars: C.cars.map(c => ({ trig: c[0], ahead: c[1], v: c[2], on: false, gone: false, s: 0, lat: 0, side: c[2] > 0 ? -1 : 1, passed: false, small: frame(c[0] + c[1]).half < 4 })),
+    cones: C.cones.flatMap(([cs, a, b, n]) => Array.from({ length: n }, (_, i) => ({ s: cs + i * 2.2, lat: (a + (b - a) * i / (n - 1)) * frame(cs + i * 2.2).half / 4.6, hit: false, passed: false }))),
   };
 }
 
 export function place(r, s, v) {
-  const f = frame(s), lat = -1.2;
+  const f = frame(s), lat = -0.26 * f.half;
   Object.assign(r, { x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s: f.s, lat, idx: f.i, f, lean: 0, beta: 0,
-    sliding: false, wobble: 0, mode: 'ride', bail: 0, safe: 1.5 });
+    sliding: false, wobble: 0, mode: 'ride', bail: 0, fall: false, safe: 1.5 });
 }
 
 /** 1ステップ進める。inp: {steer:-1..1, tuck, brake:0..1, slide:bool}  emit(name, value) */
@@ -44,7 +41,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
 
   if (r.mode === 'bail') {
     r.bail += dt; r.v *= Math.exp(-2.6 * dt); r.tuck = r.brake = r.push = 0; r.latAcc = 0;
-    move(r, dt); const lim = limit(r.idx, r.lat); if (Math.abs(r.lat) > lim) shift(r, clamp(r.lat, -lim, lim));
+    move(r, dt); const lim = limit(r.idx, r.lat); if (!r.fall && Math.abs(r.lat) > lim) shift(r, clamp(r.lat, -lim, lim));
     if (r.bail >= P.bailTime) {
       for (const c of r.cars) if (c.on && Math.abs(c.s - r.s) < 70) { c.on = false; c.gone = true; }
       for (const c of r.cones) if (Math.abs(c.s - r.s) < 40) c.hit = c.passed = true;
@@ -80,7 +77,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
   const sb = Math.sin(r.beta);
 
   // ---- 旋回 ----
-  const gripA = P.grip * (1 - r.tuck * (1 - P.tuckGrip)) * (r.sliding ? 0.5 : 1);
+  const gripA = gripAt(f, P) * (1 - r.tuck * (1 - P.tuckGrip)) * (r.sliding ? 0.5 : 1);
   const rel = -(r.dir - f.h);                 // 道に対する向き（右+）
   const carve = r.lean * Math.min(P.turnRate * Math.min(1, v / 3), gripA / v);
   const guide = P.assist * f.k * r.v * Math.max(0, Math.cos(rel));
@@ -100,7 +97,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
   let a = G * f.grade * Math.cos(rel) * P.slopeMul - P.rolling - drag * r.v * r.v;
   a -= P.slideFriction * Math.abs(sb) + P.carveScrub * Math.abs(r.lean) * gripA + P.brake * r.brake;
   if (pushing) a += P.pushAccel;
-  r.off = Math.abs(r.lat) > HALF + 0.35;
+  r.off = Math.abs(r.lat) > f.half + 0.35;
   if (r.off) a -= P.offroadDrag * Math.min(1, r.v / 8);
   r.acc = a; r.v = Math.max(0, r.v + a * dt); r.top = Math.max(r.top, r.v);
 
@@ -116,9 +113,9 @@ export function step(r, inp, P, dt, emit = () => {}) {
   const side = Math.sign(r.lat) || 1, lim = limit(r.idx, side);
   if (Math.abs(r.lat) > lim) {
     const rl = -(r.dir - r.f.h), vn = r.v * Math.sin(rl) * side;
-    const type = (side > 0 ? track.right : track.left)[r.idx], open = type === 'o';
+    const type = sideType(r.idx, side), open = type === 'o' || type === 'v', W = track.course.words;
     shift(r, side * (lim - 0.03));
-    if (vn > P.crashSpeed || open) { if (crash(r, P, emit, open ? 'コースアウト' : type === 'w' ? '壁に激突' : 'ガードレールに激突')) return; }
+    if (vn > P.crashSpeed || open) { if (crash(r, P, emit, type === 'v' ? '落下' : open ? 'コースアウト' : W[type] || W.r)) { r.fall = type === 'v'; return; } }
     if (vn > 0) {
       r.dir = r.f.h + rl * 0.35 * (Math.abs(rl) < 1.5 ? 1 : 0); r.v *= 1 - P.scrape;
       r.wobble = Math.min(0.8, r.wobble + 0.2); if (r.flow > 0.02 || vn > 1) emit('scrape', side); r.flow = 0;
@@ -149,12 +146,13 @@ function traffic(r, P, dt, emit) {
   if (P.traffic) for (const c of r.cars) {
     if (c.gone) continue;
     if (!c.on) { if (r.s > c.trig && r.s < c.trig + 60) { c.on = true; c.s = c.trig + c.ahead; } else continue; }
-    c.s += c.v * dt;
+    c.s += c.v * dt; c.lat = c.side * 0.5 * track.half[Math.max(0, Math.min(track.n - 1, c.s / 2 | 0))];
+    const [hl, hw] = c.small ? SIZE.small : SIZE.car;
     if (c.s < r.s - 60 || c.s > track.len - 60 || c.s < 20) { c.on = false; c.gone = true; continue; }
     if (r.mode !== 'ride') continue;
     const ds = c.s - r.s, dl = Math.abs(c.lat - r.lat);
-    if (Math.abs(ds) < 2.1 && dl < 1.15) crash(r, P, emit, '車に衝突');
-    else if (ds < 0 && !c.passed) { c.passed = true; if (dl < 3 && r.v > 12) nearMiss(r, P, emit); }
+    if (Math.abs(ds) < hl && dl < hw) crash(r, P, emit, track.course.words.car);
+    else if (ds < 0 && !c.passed) { c.passed = true; if (dl < hw + 1.8 && r.v > 12) nearMiss(r, P, emit); }
   }
   if (P.obstacles && r.mode === 'ride') for (const c of r.cones) {
     if (c.hit || Math.abs(c.s - r.s) > 4) continue;

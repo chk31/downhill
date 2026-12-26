@@ -1,9 +1,10 @@
 import * as THREE from '../lib/three.module.min.js';
 import { P, loadParams } from './params.js';
-import { track, frame, locate, surfaceY, START } from './track.js';
+import { track, frame, locate, surfaceY, sideType, START, setCourse } from './track.js';
+import { COURSES } from './courses.js';
 import { newRun, step, place, overspeed } from './physics.js';
 import { botInput } from './bot.js';
-import { buildWorld } from './world.js';
+import { buildScene } from './scene.js';
 import { Rider } from './rider.js';
 import { Fx } from './fx.js';
 import { initAudio, updateAudio, sfx } from './audio.js';
@@ -20,23 +21,37 @@ async function boot() {
   await new Promise(r => setTimeout(r, 30));
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, 0.15, 9000); cam.rotation.order = 'YXZ';
   gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap;
-  const world = buildWorld(scene); world.sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048);
+  let saved = 'toge'; try { saved = localStorage.getItem('downhill.course') || saved; } catch { /* 保存なし */ }
+  let course = setCourse(saved), world = buildScene(scene, coarse ? 1024 : 2048);
   const rider = new Rider(scene), fx = new Fx(scene);
   let dpr = Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2);
   const resize = () => { const w = el('stage').clientWidth, h = el('stage').clientHeight; gl.setPixelRatio(dpr); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
   new ResizeObserver(resize).observe(el('stage'));
 
-  let r = newRun(START + 40, 16), state = 'title', paused = false, best = null, practice = false, toast = 0;
-  try { best = JSON.parse(localStorage.getItem('downhill.best.v2')); if (typeof best?.time !== 'number') best = null; } catch { /* 記録なし */ }
+  let tuner = null, r = newRun(START + 40, 16), state = 'title', paused = false, best = null, practice = false, toast = 0; fx.setCourse(r);
+  // 汐見峠の記録は以前からのキーをそのまま使う
+  const bestKey = id => 'downhill.best.v2' + (id === 'toge' ? '' : '.' + id), loadBest = id => { try { const b = JSON.parse(localStorage.getItem(bestKey(id))); return typeof b?.time === 'number' ? b : null; } catch { return null; } };
+  best = loadBest(course.id);
   const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
   const say = (t, kind = '') => { const m = el('msg'); m.textContent = t; m.className = kind; void m.offsetWidth; m.classList.add('show'); toast = 1.5; };
   const show = s => { state = s; body.classList.toggle('riding', s === 'ride'); el('title').hidden = s !== 'title'; el('hud').hidden = s !== 'ride'; el('result').hidden = s !== 'result'; };
+  const demo = () => { r = newRun(START + 40, 16); fx.reset(); snap = true; };
+  function cards() {
+    el('courses').replaceChildren(...COURSES.map(c => { const b = document.createElement('button'), n = document.createElement('b'), t = document.createElement('span'), m = c.id === course.id ? best : loadBest(c.id); b.dataset.id = c.id; b.setAttribute('aria-pressed', c.id === course.id); n.textContent = c.name; t.textContent = m ? `ベスト ${fmt(m.time)}` : '記録なし'; b.append(n, t); b.onclick = () => select(c.id); return b; }));
+    el('lead').textContent = course.lead; tuner?.spots(track.course.spots);
+  }
+  let busy = false;
+  function select(id) {
+    if (id === course.id || busy) return; busy = true; body.classList.add('loading');
+    setTimeout(() => { course = setCourse(id); world = buildScene(scene, coarse ? 1024 : 2048); best = loadBest(id); r = newRun(START + 40, 16); fx.setCourse(r); snap = true; busy = false; body.classList.remove('loading'); cards(); document.querySelector(`#courses [data-id="${id}"]`)?.focus({ preventScroll: true }); try { localStorage.setItem('downhill.course', id); } catch { /* 保存不可 */ } }, 60);
+  }
+  function title() { setPause(false); show('title'); demo(); cards(); }
   const setPause = v => { paused = v && state === 'ride'; el('pause').hidden = !paused; if (paused) el('b-resume').focus(); };
-  function start() { initAudio(); r = newRun(); practice = false; fx.reset(); snap = true; setPause(false); el('split').textContent = best ? `ベスト ${fmt(best.time)}` : ''; show('ride'); document.activeElement?.blur(); }
+  function start() { if (busy) return; initAudio(); r = newRun(); practice = false; fx.reset(); snap = true; setPause(false); el('split').textContent = best ? `ベスト ${fmt(best.time)}` : ''; show('ride'); document.activeElement?.blur(); }
   function jump(q) { if (state !== 'ride') start(); setPause(false); const s = START + (track.finish - START) * q; r = newRun(s, 16); practice = true; r.splits = [0, 0, 0].slice(0, Math.floor(q * 4)); place(r, s, 16); fx.reset(); snap = true; el('split').textContent = '記録なし'; }
   function finish() {
     const rec = !practice && r.started && (!best || r.time < best.time), old = best;
-    if (rec) { best = { time: r.time, splits: r.splits, misses: r.misses }; try { localStorage.setItem('downhill.best.v2', JSON.stringify(best)); } catch { /* 保存不可 */ } }
+    if (rec) { best = { time: r.time, splits: r.splits, misses: r.misses }; try { localStorage.setItem(bestKey(course.id), JSON.stringify(best)); } catch { /* 保存不可 */ } }
     el('r-head').textContent = practice ? '練習おわり' : r.misses === 0 ? 'ノーミス！' : rec ? '自己ベスト' : 'ゴール';
     el('r-time').textContent = practice ? '--:--' : fmt(r.time); el('r-best').textContent = practice ? '途中からの走行は記録されません' : rec ? (old ? `自己ベスト更新 −${(old.time - r.time).toFixed(2)}秒` : '最初の記録です') : `ベストまで +${(r.time - best.time).toFixed(2)}秒`;
     el('r-top').textContent = (r.top * 3.6).toFixed(0); el('r-miss').textContent = r.misses; el('r-near').textContent = r.nears || 0;
@@ -45,7 +60,7 @@ async function boot() {
   const emit = (e, v) => {
     if (state !== 'ride') return; sfx[e]?.(v);
     if (e === 'near') { r.nears = (r.nears || 0) + 1; say('ニアミス', 'good'); }
-    if (e === 'scrape') { say('接触', 'bad'); kick = 0.5; } if (e === 'cone') { say('コーン', 'bad'); kick = 0.35; } if (e === 'bail') { say(v, 'bad'); kick = 1; }
+    if (e === 'scrape') { say('接触', 'bad'); kick = 0.5; } if (e === 'cone') { say(track.course.words.cone, 'bad'); kick = 0.35; } if (e === 'bail') { say(v, 'bad'); kick = 1; }
     if (e === 'respawn') snap = true;
     if (e === 'split' && !practice) { const d = best?.splits?.[v] != null ? r.time - best.splits[v] : null; el('split').textContent = `区間${v + 1}　${fmt(r.time)}` + (d == null ? '' : `　${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`); el('split').className = d == null ? '' : d < 0 ? 'fast' : 'slow'; }
     if (e === 'finish') finish();
@@ -54,11 +69,14 @@ async function boot() {
     if (c === 'Tab' || c === 'Backquote') { e.preventDefault(); tuner.toggle(); return; }
     if (c === 'KeyR' && state !== 'title') start();
     else if ((c === 'Escape' || c === 'KeyP') && state === 'ride') setPause(!paused);
+    else if (c === 'Enter' && state === 'title' && e.target.closest('#courses [aria-pressed=true]')) { e.preventDefault(); start(); }
     else if (c === 'Enter' && state !== 'ride' && e.target.tagName !== 'BUTTON') start();
+    else if (state === 'title' && (c === 'ArrowLeft' || c === 'ArrowRight') && !e.target.closest('#tuner')) select(COURSES[(COURSES.indexOf(course) + (c === 'ArrowRight' ? 1 : COURSES.length - 1)) % COURSES.length].id);
   });
-  const clearBest = () => { best = null; el('t-best').textContent = ''; try { localStorage.removeItem('downhill.best.v2'); } catch { /* 保存不可 */ } };
-  const tuner = initTuner({ jump, resize, clearBest }); let snap = true, kick = 0;
+  const clearBest = () => { best = null; try { localStorage.removeItem(bestKey(course.id)); } catch { /* 保存不可 */ } cards(); };
+  tuner = initTuner({ jump, resize, clearBest }); let snap = true, kick = 0;
   for (const id of ['b-start', 'b-again', 'b-restart']) el(id).onclick = start;
+  for (const id of ['b-title', 'b-select']) el(id).onclick = title;
   el('b-resume').onclick = () => { setPause(false); el('b-resume').blur(); }; el('open-tuner').onclick = () => tuner.toggle(); el('b-pause').onclick = () => setPause(!paused);
   document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
 
@@ -70,7 +88,9 @@ async function boot() {
     const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)); if (snap) yaw = r.dir;
     const want = r.dir + wrap(ahead.h - r.dir) * P.camLook * (r.mode === 'bail' ? 0 : 1); yaw += wrap(want - yaw) * e(P.camLag);
     const orbit = state === 'title' ? Math.sin(tt * 0.13) * 0.75 : state === 'result' ? tt * 0.12 : 0, y2 = yaw + orbit, sp = Math.min(1, r.v / P.fovSpeed), low = 1 - 0.16 * r.tuck, dist = P.camDist * (state === 'title' ? 1.15 : 1);
-    cp.set(pos.x - Math.sin(y2) * dist, 0, pos.z - Math.cos(y2) * dist); locate(cp.x, cp.z, r.idx, cf); gradeS += (r.f.grade - gradeS) * e(4);
+    cp.set(pos.x - Math.sin(y2) * dist, 0, pos.z - Math.cos(y2) * dist); locate(cp.x, cp.z, r.idx, cf);
+    const cs = sideType(cf.i, cf.lat), cl = cf.half + (cs === 'w' ? cf.edge - 0.3 : cs === 'c' ? cf.edge + 1.8 : 99), ex = Math.abs(cf.lat) - cl;      // 壁の中に入らない
+    if (ex > 0) { const q = Math.sign(cf.lat) * ex; cp.x += Math.cos(cf.h) * q; cp.z -= Math.sin(cf.h) * q; cf.lat -= q; } gradeS += (r.f.grade - gradeS) * e(4);
     cp.y = Math.max(pos.y + dist * gradeS * Math.cos(yaw + orbit - r.f.h), Math.abs(cf.lat) < 8 ? surfaceY(cf, cf.lat) : pos.y) + P.camHeight * low;
     cam.position.copy(cp); look.set(pos.x + Math.sin(yaw) * 9, pos.y + 1.05 - gradeS * 9, pos.z + Math.cos(yaw) * 9); if (orbit) look.lerp(pos.clone().setY(pos.y + 1), Math.min(1, Math.abs(orbit) * 1.4)); cam.up.set(0, 1, 0); cam.lookAt(look);
     latS += (r.lean * Math.min(1, r.v / 15) - latS) * e(5); roll = -latS * P.camRoll * (calm ? 0 : 1); cam.rotateZ(roll);
@@ -79,7 +99,7 @@ async function boot() {
     snap = false;
   }
   function pose() {
-    pos.set(r.x, surfaceY(r.f, r.lat), r.z); const slopeAt = h => { const a = -(h - r.f.h); return -r.f.grade * Math.cos(a) - r.f.bank * Math.sin(a); };
+    pos.set(r.x, surfaceY(r.f, r.lat) - (r.fall ? 9 * r.bail * r.bail : 0), r.z); const slopeAt = h => { const a = -(h - r.f.h); return -r.f.grade * Math.cos(a) - r.f.bank * Math.sin(a); };
     const h = r.dir - r.beta; fwd.set(Math.sin(h), slopeAt(h), Math.cos(h)).normalize(); left.set(Math.cos(h), slopeAt(h + Math.PI / 2), -Math.sin(h)).normalize(); up.crossVectors(fwd, left).normalize(); left.crossVectors(up, fwd);
     mat.makeBasis(left, up, fwd).scale(new THREE.Vector3(1.12, 1.12, 1.12)).setPosition(pos); fwd.set(Math.sin(r.dir), 0, Math.cos(r.dir));
   }
@@ -91,14 +111,14 @@ async function boot() {
     const inp = readInput(); if (inp.start) state === 'ride' && !r.done ? setPause(!paused) : start(); if (paused) dt = 0;
     dt *= state === 'title' ? 0.85 : P.timeScale;
     if (dt > 0) { const n = Math.ceil(dt / (1 / 120)); for (let i = 0; i < n; i++) { const auto = state === 'title' || r.done, q = auto ? botInput(r, P) : inp; if (r.done) { q.tuck = 0; q.brake = r.v > 3 ? 1 : 0; q.slide = false; if (r.s > track.len - 45) { q.brake = 1; r.v *= Math.exp(-5 * dt / n); } } step(r, q, P, dt / n, emit); }
-      if (state === 'title' && r.done) { r = newRun(START + 40, 16); fx.reset(); snap = true; } }
-    pose(); rider.update(r, dt, mat); fx.update(r, pos, fwd, dt, P, calm); camera(dt); world.update(pos, fwd); updateAudio(r, P, !paused && state !== 'title');
+      if (state === 'title' && r.done) demo(); }
+    pose(); rider.update(r, dt, mat); fx.update(r, pos, fwd, dt, P, calm); camera(dt); world.update(pos, fwd); world.tick?.(dt); updateAudio(r, P, !paused && state !== 'title');
     if (toast > 0 && (toast -= dt) <= 0) el('msg').classList.remove('show');
     if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); el('hud').classList.toggle('hot', r.mode === 'ride' && !r.done && overspeed(r, P) > 0.5); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.s - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
     tuner.update(r); gl.render(scene, cam);
   }
-  resize(); show('title'); el('t-best').textContent = best ? `ベスト ${fmt(best.time)}` : ''; el('loading').remove();
-  window.__game = { get r() { return r; }, start, jump, P, gl, botInput, setRun: s => { r = newRun(s, 20); snap = true; }, info: () => gl.info.render };
+  resize(); show('title'); cards(); el('loading').remove();
+  window.__game = { get r() { return r; }, start, jump, P, gl, botInput, select, title, setRun: s => { r = newRun(s, 20); snap = true; }, info: () => gl.info.render };
   requestAnimationFrame(t => { last = t; tick(t); });
 }
 boot().catch(e => { console.error(e); const l = el('loading'); if (l) l.textContent = '読み込みに失敗しました。ページを開き直してください。'; });

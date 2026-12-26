@@ -22,10 +22,10 @@ export function initTuner(api) {
   document.getElementById('p-load').onclick = () => { try { const n = applyParams(JSON.parse(io.value)); all(); saveParams(); say(n ? `${n}項目を読み込みました` : '読み込める項目がありません'); } catch { say('JSONとして読めません。下の欄を確認してください'); } };
   document.getElementById('p-reset').onclick = () => { io.value = JSON.stringify(P, null, 1); Object.assign(P, DEFAULTS); all(); saveParams(); say('初期値に戻しました。直前の値は下の欄にあります'); };
   document.getElementById('p-best').onclick = () => { api.clearBest(); say('ベスト記録を消しました'); };
-  document.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => { api.jump(+b.dataset.jump); b.blur(); });
+  const spots = list => document.getElementById('jumps').replaceChildren(...list.map(([name, q]) => { const b = $('button', { type: 'button', textContent: name }); b.dataset.jump = q; b.onclick = () => { api.jump(q); b.blur(); }; return b; }));
   document.getElementById('tuner-close').onclick = () => toggle(false);
   all();
   const toggle = (v = panel.hidden) => { panel.hidden = !v; document.body.classList.toggle('tuning', v); document.getElementById('open-tuner').setAttribute('aria-expanded', v); if (!v) document.activeElement?.blur(); api.resize(); };
   let n = 0;
-  return { toggle, update(r) { if (panel.hidden || n++ % 6) return; const f = r.f; live.textContent = `速度 ${r.v.toFixed(1)} m/s　加速 ${r.acc.toFixed(1)}　横 ${r.latAcc.toFixed(1)} m/s²\n角度 ${(r.beta * 57.3).toFixed(0)}°　勾配 ${(f.grade * 100).toFixed(1)}%　半径 ${Math.abs(f.k) < 0.001 ? '直線' : (1 / Math.abs(f.k)).toFixed(0) + 'm'}\n位置 ${r.s.toFixed(0)}m　横位置 ${r.lat.toFixed(1)}　ふらつき ${(r.wobble * 100).toFixed(0)}%\n変更中 ${Object.keys(changed()).length}項目`; } };
+  return { toggle, spots, update(r) { if (panel.hidden || n++ % 6) return; const f = r.f; live.textContent = `速度 ${r.v.toFixed(1)} m/s　加速 ${r.acc.toFixed(1)}　横 ${r.latAcc.toFixed(1)} m/s²\n角度 ${(r.beta * 57.3).toFixed(0)}°　勾配 ${(f.grade * 100).toFixed(1)}%　半幅 ${f.half.toFixed(1)}m　半径 ${Math.abs(f.k) < 0.001 ? '直線' : (1 / Math.abs(f.k)).toFixed(0) + 'm'}\n位置 ${r.s.toFixed(0)}m　横位置 ${r.lat.toFixed(1)}　ふらつき ${(r.wobble * 100).toFixed(0)}%\n変更中 ${Object.keys(changed()).length}項目`; } };
 }

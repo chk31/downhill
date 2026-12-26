@@ -1,0 +1,13 @@
+// コースごとの景色を組み立て、切り替え時に前の景色を片付ける
+import * as THREE from '../lib/three.module.min.js';
+import { track } from './track.js';
+import { buildToge, reseed, vmat } from './world.js';
+import { buildCity } from './world-city.js';
+import { buildCyber } from './world-cyber.js';
+import * as ribbon from './ribbon.js';
+const BUILD = { toge: buildToge, soi: buildCity, cyber: buildCyber }, SHARED = new Set([vmat, ribbon.glowMat, ribbon.hazeMat, ribbon.markMat, ribbon.lineGlow]);
+let cur = null;
+export function buildScene(scene, shadow) {
+  if (cur) { scene.remove(cur.root); cur.root.traverse(o => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); o.shadow?.dispose?.(); if (o.material && !SHARED.has(o.material)) { o.material.map?.dispose(); o.material.dispose(); } }); }
+  const root = new THREE.Group(); reseed(7); const w = BUILD[track.course.id](root); w.sun.shadow.mapSize.setScalar(shadow); scene.fog = w.fog; scene.add(root); cur = { ...w, root }; return cur;
+}

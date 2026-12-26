@@ -1,0 +1,31 @@
+// 道に沿った面を張る道具。街と電脳で使う
+import * as THREE from '../lib/three.module.min.js';
+import { track as T } from './track.js';
+import { Builder, vmat } from './world.js';
+export const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+export const hazeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
+export const markMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+export const lineGlow = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+/** 小数サンプル位置 q の、横 lat・高さ y の点 */
+export function at(q, lat, y) {
+  q = Math.max(0, Math.min(T.n - 1.001, q)); const i = q | 0, f = q - i, l = a => a[i] + (a[i + 1] - a[i]) * f, h = l(T.h);
+  return new THREE.Vector3(l(T.x) - Math.cos(h) * lat, l(T.y) - lat * l(T.bank) + y, l(T.z) + Math.sin(h) * lat);
+}
+export const yaw = q => { const i = Math.max(0, Math.min(T.n - 2, q | 0)); return T.h[i] + (T.h[i + 1] - T.h[i]) * (q - i); };
+export const basis = (q, lat, y, ry = 0) => new THREE.Matrix4().makeRotationY(yaw(q) + ry).setPosition(at(q, lat, y));
+/** 200mごとの束。lit: 光を受ける / glow: 自発光 / haze: 光のにじみ / mark: 路面の線 */
+export class Strip {
+  constructor(root) { this.root = root; this.open(); }
+  open() { this.lit = new Builder(); this.road = new Builder(); this.glow = new Builder(); this.haze = new Builder(); this.mark = new Builder(); this.lglow = new Builder(); }
+  /** q0→q1 の間に (lat1,y1)-(lat2,y2) の帯を張る */
+  r(b, q0, q1, a1, y1, a2, y2, col) { b.quad(at(q0, a1, y1), at(q1, a1, y1), at(q1, a2, y2), at(q0, a2, y2), col); }
+  close() {
+    for (const [b, m, cast, recv] of [[this.lit, vmat, 1, 1], [this.road, vmat, 0, 1], [this.mark, markMat, 0, 1], [this.glow, glowMat, 0, 0], [this.lglow, lineGlow, 0, 0], [this.haze, hazeMat, 0, 0]]) if (b.p.length) { const o = new THREE.Mesh(b.geometry(), m); o.castShadow = !!cast; o.receiveShadow = !!recv; if (m === hazeMat) o.renderOrder = 2; this.root.add(o); }
+    this.open();
+  }
+}
+/** その場所がどの道からも離れているか。y を渡すと、その高さより上にある道だけは無視しない */
+export function clear(x, z, rad, top = Infinity) {
+  for (let i = 0; i < T.n; i += 2) { const d = (T.x[i] - x) ** 2 + (T.z[i] - z) ** 2, w = rad + T.half[i] + T.edge[i]; if (d < w * w && top > T.y[i] - 5) return false; }
+  return true;
+}
