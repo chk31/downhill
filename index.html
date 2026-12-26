@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>汐見峠ダウンヒル</title>
+<meta name="claude:search" content="ローポリの3Dダウンヒルスケートボードゲーム。桜の峠道から海辺までを、タックとスライドを使い分けてノーミスで走り抜ける。キーボード、ゲームパッド、タッチ対応。走りの定数を実行中に変えられる開発パネル付き。Driftwood風のロングボードゲーム。 Low-poly downhill longboard skating game with a live tuning panel.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="view" aria-label="ゲーム画面"></canvas>
+  <p id="loading">峠をつくっています…</p>
+
+  <section id="title" hidden>
+    <h1>汐見峠<br>ダウンヒル</h1>
+    <p class="lead">桜の峠から海まで4.3km。ノーミスで走るほど、板は伸びていく。</p>
+    <div class="go"><button id="b-start" class="main">走る</button><span id="t-best"></span></div>
+    <dl class="keys">
+      <div><dt>← →</dt><dd>曲がる</dd></div>
+      <div><dt>↑</dt><dd>タックで加速。曲がりにくくなる</dd></div>
+      <div><dt>Space</dt><dd>スライドで減速しながら巻き込む</dd></div>
+      <div><dt>↓</dt><dd>フットブレーキ</dd></div>
+      <div><dt>R / Esc</dt><dd>最初から / 一時停止</dd></div>
+    </dl>
+    <p class="touchhelp">画面の左側をドラッグで曲がる。右側のボタンでタック、スライド、ブレーキ。</p>
+  </section>
+
+  <section id="hud" hidden>
+    <div class="top"><b id="time">0:00.00</b><span id="split"></span></div>
+    <div id="prog" aria-hidden="true"><i></i></div>
+    <p id="msg" role="status"></p>
+    <div class="wob"><span>ふらつき</span><i><em id="wob"></em></i></div>
+    <div class="spd"><p><b id="speed">0</b><span>km/h</span></p><div class="flow"><span>FLOW</span><i><em id="flow"></em></i></div><span id="miss">ノーミス</span></div>
+    <button id="b-pause" aria-label="一時停止"><i></i><i></i></button>
+    <div id="steer"></div><div id="knob"></div>
+    <div class="pads"><button id="t-brake">ブレーキ</button><button id="t-slide">スライド</button><button id="t-tuck">タック</button></div>
+  </section>
+
+  <section id="pause" class="sheet" hidden><h2>一時停止</h2><div class="go"><button id="b-resume" class="main">続ける</button><button id="b-restart">最初から</button></div></section>
+
+  <section id="result" class="sheet" hidden>
+    <h2 id="r-head">ゴール</h2><p id="r-time"></p><p id="r-best"></p>
+    <dl><div><dt>最高速度</dt><dd><b id="r-top"></b> km/h</dd></div><div><dt>転倒</dt><dd><b id="r-miss"></b> 回</dd></div><div><dt>ニアミス</dt><dd><b id="r-near"></b> 回</dd></div></dl>
+    <button id="b-again" class="main">もう一度</button>
+  </section>
+  <button id="open-tuner" aria-expanded="false" aria-controls="tuner">調整 <kbd>Tab</kbd></button>
+</main>
+
+<aside id="tuner" hidden aria-label="開発パネル">
+  <header><h2>走りの調整</h2><button id="tuner-close">閉じる</button></header>
+  <pre id="live"></pre>
+  <div class="jumps"><span>ここから走る</span><button data-jump="0.02">杉林</button><button data-jump="0.258">桜</button><button data-jump="0.41">ヘアピン</button><button data-jump="0.59">橋</button><button data-jump="0.645">高速</button><button data-jump="0.86">終盤</button></div>
+  <div id="tuner-body"></div>
+  <div class="io"><div><button id="p-copy">全部コピー</button><button id="p-load">下の欄を読み込む</button><button id="p-reset">全部初期値</button><button id="p-best">ベスト記録を消す</button></div><p id="tuner-msg" role="status"></p><textarea id="io" rows="4" spellcheck="false" aria-label="定数のJSON" placeholder="ここに定数のJSONを貼り付け"></textarea><small>変更はこのブラウザに自動保存されます。</small></div>
+</aside>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

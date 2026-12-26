@@ -1,0 +1,151 @@
+// 走りの本体。描画に依存しないので node でも回せる (tools/simulate.mjs)
+import { track, frame, locate, limit, HALF, START } from './track.js';
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const ease = (r, dt) => 1 - Math.exp(-r * dt);
+const G = 9.81;
+
+// 車: trig を越えたら ahead m 先に出現。v<0 は対向車（右車線）、v>0 は同方向（左車線）
+const CARS = [[330, 230, -9], [640, 90, 8], [1010, 240, -10], [1330, 100, 9], [1700, 230, -9], [2330, 110, 9],
+  [2560, 280, -12], [2850, 130, 11], [3040, 300, -12], [3330, 210, -9]];
+// コーン: [s, lat開始, lat終了, 個数]
+const CONES = [[520, -4, -1, 4], [900, 4, 1, 4], [1240, -4, -0.6, 4], [1690, 4, 1, 5], [2110, -4, -1, 4],
+  [2470, -4, 0, 5], [2760, 4, 0.5, 5], [2960, -4, -0.5, 5], [4130, -4, -0.8, 4], [4200, 4, 0.8, 4]];
+
+export function newRun(s = START, v = 5) {
+  const f = frame(s), lat = -1.6;
+  return {
+    x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s, lat, idx: f.i, f,
+    lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
+    mode: 'ride', bail: 0, safe: 0, off: false, time: 0, misses: 0, top: 0, near: 0, dist: 0, splits: [], started: false, done: false,
+    cars: CARS.map(c => ({ trig: c[0], ahead: c[1], v: c[2], on: false, gone: false, s: 0, lat: c[2] > 0 ? -2.3 : 2.3, passed: false })),
+    cones: CONES.flatMap(([cs, a, b, n]) => Array.from({ length: n }, (_, i) => ({ s: cs + i * 2.2, lat: a + (b - a) * i / (n - 1), hit: false, passed: false }))),
+  };
+}
+
+export function place(r, s, v) {
+  const f = frame(s), lat = -1.2;
+  Object.assign(r, { x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s: f.s, lat, idx: f.i, f, lean: 0, beta: 0,
+    sliding: false, wobble: 0, mode: 'ride', bail: 0, safe: 1.5 });
+}
+
+/** 1ステップ進める。inp: {steer:-1..1, tuck, brake:0..1, slide:bool}  emit(name, value) */
+export function step(r, inp, P, dt, emit = () => {}) {
+  const f = r.f;
+  if (r.started && !r.done) r.time += dt;
+  r.safe = Math.max(0, r.safe - dt);
+  traffic(r, P, dt, emit);
+
+  if (r.mode === 'bail') {
+    r.bail += dt; r.v *= Math.exp(-2.6 * dt); r.tuck = r.brake = r.push = 0; r.latAcc = 0;
+    move(r, dt); const lim = limit(r.idx, r.lat); if (Math.abs(r.lat) > lim) shift(r, clamp(r.lat, -lim, lim));
+    if (r.bail >= P.bailTime) {
+      for (const c of r.cars) if (c.on && Math.abs(c.s - r.s) < 70) { c.on = false; c.gone = true; }
+      for (const c of r.cones) if (Math.abs(c.s - r.s) < 40) c.hit = c.passed = true;
+      place(r, r.s, P.respawnSpeed); emit('respawn');
+    }
+    return;
+  }
+
+  // ---- 姿勢 ----
+  const steer = clamp(inp.steer, -1, 1);
+  const pushing = inp.tuck > 0.3 && r.v < P.pushMax && !inp.slide;
+  r.push += ((pushing ? 1 : 0) - r.push) * ease(8, dt);
+  r.brake += ((inp.brake || 0) - r.brake) * ease(10, dt);
+  r.tuck += ((r.sliding || pushing || inp.brake > 0.3 ? 0 : inp.tuck) - r.tuck) * ease(P.tuckRate, dt);
+  r.lean += (steer - r.lean) * ease(Math.abs(steer) > Math.abs(r.lean) || steer * r.lean < 0 ? P.leanRate : P.leanReturn, dt);
+
+  // ---- スライド ----
+  const v = Math.max(r.v, 0.1), maxB = P.slideAngle * Math.PI / 180;
+  if (inp.slide && !r.sliding && r.v > P.slideMin) {
+    r.sliding = true; r.slideDir = Math.abs(steer) > 0.15 ? Math.sign(steer) : Math.abs(r.lean) > 0.1 ? Math.sign(r.lean) : f.k < 0 ? -1 : 1;
+    emit('slide');
+  }
+  if (r.sliding && (!inp.slide || r.v < P.slideMin * 0.6)) r.sliding = false;
+  let turn = 0;                               // 右向きの旋回速度 rad/s
+  if (r.sliding) {
+    const s = steer * r.slideDir;             // 進行と逆へ切ると角度が浅くなり、そのまま逆スライドへ振り返せる
+    if (s < -0.5 && Math.abs(r.beta) < 0.3) r.slideDir *= -1;
+    r.beta += (r.slideDir * maxB * (0.55 + 0.45 * s) - r.beta) * ease(P.slideIn, dt);
+  } else {
+    const d = r.beta * ease(P.slideOut, dt);
+    r.beta -= d; r.dir -= d * P.slideHook;
+  }
+  const sb = Math.sin(r.beta);
+
+  // ---- 旋回 ----
+  const gripA = P.grip * (1 - r.tuck * (1 - P.tuckGrip)) * (r.sliding ? 0.5 : 1);
+  const rel = -(r.dir - f.h);                 // 道に対する向き（右+）
+  turn += r.lean * Math.min(P.turnRate * Math.min(1, v / 3), gripA / v);
+  turn += P.slideTurn * sb / Math.max(v, 4);
+  turn += P.assist * f.k * r.v * Math.max(0, Math.cos(rel));
+  r.dir -= turn * dt; r.latAcc = turn * r.v;
+
+  // ---- 加減速 ----
+  const drag = (P.dragStand + (P.dragTuck - P.dragStand) * r.tuck) * (1 - r.flow * P.flowCut);
+  let a = G * f.grade * Math.cos(rel) * P.slopeMul - P.rolling - drag * r.v * r.v;
+  a -= P.slideFriction * Math.abs(sb) + P.carveScrub * Math.abs(r.lean) * gripA + P.brake * r.brake;
+  if (pushing) a += P.pushAccel;
+  r.off = Math.abs(r.lat) > HALF + 0.35;
+  if (r.off) a -= P.offroadDrag * Math.min(1, r.v / 8);
+  r.acc = a; r.v = Math.max(0, r.v + a * dt); r.top = Math.max(r.top, r.v);
+
+  move(r, dt);
+
+  // ---- ふらつき ----
+  const over = Math.max(0, r.v - P.wobbleStart) / 10;
+  r.wobble += dt * (P.wobbleGain * over * (1 - r.tuck) * (0.4 + Math.abs(r.lean)) + (r.off ? 0.035 * r.v : 0) - P.wobbleDecay * (r.off ? 0 : 1 + r.brake + Math.abs(sb)) * (r.tuck > 0.5 || over === 0 || r.sliding ? 1 : 0.15));
+  r.wobble = clamp(r.wobble, 0, 1);
+  if (r.wobble >= 1) return crash(r, P, emit, r.off ? '路肩でバランスを崩した' : 'スピードウォブル');
+
+  // ---- レール・壁 ----
+  const side = Math.sign(r.lat) || 1, lim = limit(r.idx, side);
+  if (Math.abs(r.lat) > lim) {
+    const rl = -(r.dir - r.f.h), vn = r.v * Math.sin(rl) * side;
+    const type = (side > 0 ? track.right : track.left)[r.idx], open = type === 'o';
+    shift(r, side * (lim - 0.03));
+    if (vn > P.crashSpeed || open) { if (crash(r, P, emit, open ? 'コースアウト' : type === 'w' ? '壁に激突' : 'ガードレールに激突')) return; }
+    if (vn > 0) {
+      r.dir = r.f.h + rl * 0.35 * (Math.abs(rl) < 1.5 ? 1 : 0); r.v *= 1 - P.scrape;
+      r.wobble = Math.min(0.8, r.wobble + 0.2); if (r.flow > 0.02 || vn > 1) emit('scrape', side); r.flow = 0;
+    }
+  }
+
+  // ---- フロー・計測 ----
+  if (r.v > P.flowMin && !r.off) r.flow = Math.min(1, r.flow + P.flowGain * (r.v / 25) * dt * (r.sliding ? 1.6 : 1));
+  else r.flow = Math.max(0, r.flow - 0.06 * dt);
+  if (!r.started && r.s > START + 6) { r.started = true; emit('start'); }
+  for (let i = r.splits.length; i < 3 && r.s > START + (track.finish - START) * (i + 1) / 4; i++) { r.splits.push(r.time); emit('split', i); }
+  if (!r.done && r.s >= track.finish) { r.done = true; emit('finish'); }
+}
+
+function move(r, dt) {
+  const d = r.v * dt / Math.hypot(1, r.f.grade); r.dist += d;
+  r.x += Math.sin(r.dir) * d; r.z += Math.cos(r.dir) * d;
+  locate(r.x, r.z, r.idx, r.f); r.s = r.f.s; r.lat = r.f.lat; r.idx = r.f.i;
+}
+function shift(r, lat) {
+  r.x = r.f.x - Math.cos(r.f.h) * lat; r.z = r.f.z + Math.sin(r.f.h) * lat; r.lat = r.f.lat = lat;
+}
+function crash(r, P, emit, why) {
+  if (P.invincible || r.safe > 0 || r.done) { r.wobble = Math.min(r.wobble, 0.5); return false; }
+  r.mode = 'bail'; r.bail = 0; r.misses++; r.flow = 0; r.sliding = false; r.wobble = 0; emit('bail', why); return true;
+}
+function traffic(r, P, dt, emit) {
+  if (P.traffic) for (const c of r.cars) {
+    if (c.gone) continue;
+    if (!c.on) { if (r.s > c.trig && r.s < c.trig + 60) { c.on = true; c.s = c.trig + c.ahead; } else continue; }
+    c.s += c.v * dt;
+    if (c.s < r.s - 60 || c.s > track.len - 60 || c.s < 20) { c.on = false; c.gone = true; continue; }
+    if (r.mode !== 'ride') continue;
+    const ds = c.s - r.s, dl = Math.abs(c.lat - r.lat);
+    if (Math.abs(ds) < 2.1 && dl < 1.15) crash(r, P, emit, '車に衝突');
+    else if (ds < 0 && !c.passed) { c.passed = true; if (dl < 3 && r.v > 12) nearMiss(r, P, emit); }
+  }
+  if (P.obstacles && r.mode === 'ride') for (const c of r.cones) {
+    if (c.hit || Math.abs(c.s - r.s) > 4) continue;
+    const dl = Math.abs(c.lat - r.lat);
+    if (Math.abs(c.s - r.s) < 0.6 && dl < 0.5) { c.hit = c.passed = true; r.v *= 0.85; r.flow *= 0.3; r.wobble = Math.min(0.85, r.wobble + 0.3); emit('cone', c); }
+    else if (c.s < r.s && !c.passed) { c.passed = true; if (dl < 1.3 && r.v > 12 && r.s - r.near > 15) { r.near = r.s; nearMiss(r, P, emit); } }
+  }
+}
+function nearMiss(r, P, emit) { r.flow = Math.min(1, r.flow + P.flowNear); emit('near'); }
