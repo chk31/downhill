@@ -16,6 +16,7 @@ h1{font-size:clamp(42px,7vw,76px)}
 .go{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .main{background:var(--red);color:#fff;font-size:20px;min-height:56px;padding:0 38px}.main:hover{background:#ec5a3e}
 .keys{margin:6px 0 0;display:grid;gap:5px}.keys div{display:grid;grid-template-columns:84px 1fr;gap:12px}.keys dt{font-weight:900;color:var(--sun)}.keys dd{margin:0}
+.tip{margin:0;font-weight:700}
 .touchhelp{display:none;margin:0}.touch .keys{display:none}.touch .touchhelp{display:block}
 
 #hud{position:absolute;inset:0;pointer-events:none;color:#fff;text-shadow:0 1px 3px #12323a99,0 0 14px #12323a55}
@@ -25,6 +26,7 @@ h1{font-size:clamp(42px,7vw,76px)}
 #prog i{position:absolute;left:-6px;top:calc(var(--q,0)*100%);width:16px;height:16px;margin-top:-8px;border-radius:50%;background:var(--red);border:3px solid #fff}
 .spd{position:absolute;right:calc(26px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));text-align:right;width:230px}
 .spd p{margin:0;display:flex;align-items:baseline;justify-content:flex-end;gap:8px}.spd b{font:400 84px/0.95 "Dela Gothic One",sans-serif;font-variant-numeric:tabular-nums}.spd span{font-weight:900}
+.hot .spd b{color:var(--sun)}
 .flow,.wob{display:flex;align-items:center;gap:10px}.flow i,.wob i{flex:1;height:8px;border-radius:4px;background:#12323a66;overflow:hidden}.flow em,.wob em{display:block;height:100%;transform-origin:0 0;transform:scaleX(0);background:var(--sun)}.flow.max em{background:#fff}
 .wob{position:absolute;left:50%;bottom:16%;width:240px;margin-left:-120px;opacity:0;transition:opacity .2s;font-weight:900}.wob em{background:var(--red)}.wobble .wob{opacity:1}
 #msg{position:absolute;left:0;right:0;top:19%;margin:0;text-align:center;font:400 clamp(22px,4vw,36px)/1.2 "Dela Gothic One",sans-serif;opacity:0}#msg.show{opacity:1;animation:pop .22s ease-out}#msg.bad{color:#ffd5c6}@keyframes pop{from{transform:translateY(10px) scale(.94);opacity:0}}
@@ -56,6 +58,6 @@ summary{font-weight:900;font-size:17px;padding:12px 0 8px;cursor:pointer;border-
 .row input::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--sea) var(--p),#e2d6bb var(--p))}.row input::-moz-range-thumb{width:15px;height:15px;background:var(--sea);border:3px solid #fff}
 .io{border-top:2px solid var(--ink);padding-top:14px}.io div{display:flex;flex-wrap:wrap;gap:6px}#tuner-msg{min-height:1.4em;margin:6px 0;font-weight:700;color:var(--sea)}.io textarea{width:100%;font:16px/1.4 monospace;border:1px solid #c9bb9b;border-radius:5px;background:#fff;color:inherit;padding:8px}
 @media(max-width:760px) and (orientation:portrait){#title{background:linear-gradient(0deg,#0f3f49f0 0,#0f3f49c4 42%,#0f3f4900 72%);justify-content:flex-end;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
-#tuner{position:fixed;left:0;right:0;bottom:0;width:auto;height:46%;border-radius:12px 12px 0 0}.tuning #stage{height:54%;flex:1}.tuning .touchhelp,.tuning .lead,.tuning .keys{display:none}.spd b{font-size:60px}.spd{width:170px}}
-@media(max-height:480px){h1{font-size:34px}#title{gap:9px;justify-content:center}#prog{display:none}.tuning #tuner{width:320px}}
+#tuner{position:fixed;left:0;right:0;bottom:0;width:auto;height:46%;border-radius:12px 12px 0 0}.tuning #stage{height:54%;flex:1}.tuning .touchhelp,.tuning .tip,.tuning .lead,.tuning .keys{display:none}.spd b{font-size:60px}.spd{width:170px}}
+@media(max-height:480px){.lead{display:none}h1{font-size:34px}#title{gap:9px;justify-content:center}#prog{display:none}.tuning #tuner{width:320px}}
 @media(prefers-reduced-motion:reduce){#msg.show{animation:none}}

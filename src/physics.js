@@ -11,6 +11,13 @@ const CARS = [[330, 230, -9], [640, 90, 8], [1010, 240, -10], [1330, 100, 9], [1
 const CONES = [[520, -4, -1, 4], [900, 4, 1, 4], [1240, -4, -0.6, 4], [1690, 4, 1, 5], [2110, -4, -1, 4],
   [2470, -4, 0, 5], [2760, 4, 0.5, 5], [2960, -4, -0.5, 5], [4130, -4, -0.8, 4], [4200, 4, 0.8, 4]];
 
+/** この先のコーナーを今の速度のまま立ち姿勢で曲がれないとき、超過分 (m/s) を返す */
+export function overspeed(r, P) {
+  let over = 0;
+  for (let d = 0; d < 6 + r.v * 1.3; d += 5) over = Math.max(over, r.v - Math.sqrt(P.grip * 0.8 / Math.max(1e-4, Math.abs(frame(r.s + d).k) * (1 - P.assist))));
+  return over;
+}
+
 export function newRun(s = START, v = 5) {
   const f = frame(s), lat = -1.6;
   return {
@@ -75,9 +82,17 @@ export function step(r, inp, P, dt, emit = () => {}) {
   // ---- 旋回 ----
   const gripA = P.grip * (1 - r.tuck * (1 - P.tuckGrip)) * (r.sliding ? 0.5 : 1);
   const rel = -(r.dir - f.h);                 // 道に対する向き（右+）
-  turn += r.lean * Math.min(P.turnRate * Math.min(1, v / 3), gripA / v);
-  turn += P.slideTurn * sb / Math.max(v, 4);
-  turn += P.assist * f.k * r.v * Math.max(0, Math.cos(rel));
+  const carve = r.lean * Math.min(P.turnRate * Math.min(1, v / 3), gripA / v);
+  const guide = P.assist * f.k * r.v * Math.max(0, Math.cos(rel));
+  const cap = P.slideTurn * Math.abs(sb) / Math.max(v, 4);
+  if (r.sliding) {
+    // 補助: 左右入力を「道に対する向き」として扱う。入力なしなら道なりに流れ、cap を超える速度では外へふくらむ
+    const kv = f.k * r.v * Math.max(0, Math.cos(rel)), want = kv + (steer * P.slideSteer * Math.PI / 180 - rel) * 3.5;
+    const toward = want * r.beta >= 0 ? cap : cap * 0.4;       // 板の向きと逆へは曲がりにくい
+    const auto = clamp(want, -toward, toward), manual = carve + cap * Math.sign(sb) + guide;
+    const mix = P.slideAssist * Math.min(1, Math.abs(sb) / 0.5);  // 板が横を向くにつれて補助へ移る
+    turn = manual + (auto - manual) * mix;
+  } else turn = carve + cap * Math.sign(sb) * (1 - P.slideAssist) + guide;
   r.dir -= turn * dt; r.latAcc = turn * r.v;
 
   // ---- 加減速 ----
@@ -93,7 +108,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
 
   // ---- ふらつき ----
   const over = Math.max(0, r.v - P.wobbleStart) / 10;
-  r.wobble += dt * (P.wobbleGain * over * (1 - r.tuck) * (0.4 + Math.abs(r.lean)) + (r.off ? 0.035 * r.v : 0) - P.wobbleDecay * (r.off ? 0 : 1 + r.brake + Math.abs(sb)) * (r.tuck > 0.5 || over === 0 || r.sliding ? 1 : 0.15));
+  r.wobble += dt * (P.wobbleGain * over * (1 - r.tuck) * (0.4 + Math.abs(r.lean)) + (r.off ? P.offroadWobble * r.v : 0) - P.wobbleDecay * (r.off ? 0 : 1 + r.brake + Math.abs(sb)) * (r.tuck > 0.5 || over === 0 || r.sliding ? 1 : 0.15));
   r.wobble = clamp(r.wobble, 0, 1);
   if (r.wobble >= 1) return crash(r, P, emit, r.off ? '路肩でバランスを崩した' : 'スピードウォブル');
 

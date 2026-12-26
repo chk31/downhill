@@ -1,7 +1,7 @@
 import * as THREE from '../lib/three.module.min.js';
 import { P, loadParams } from './params.js';
 import { track, frame, locate, surfaceY, START } from './track.js';
-import { newRun, step, place } from './physics.js';
+import { newRun, step, place, overspeed } from './physics.js';
 import { botInput } from './bot.js';
 import { buildWorld } from './world.js';
 import { Rider } from './rider.js';
@@ -27,7 +27,7 @@ async function boot() {
   new ResizeObserver(resize).observe(el('stage'));
 
   let r = newRun(START + 40, 16), state = 'title', paused = false, best = null, practice = false, toast = 0;
-  try { best = JSON.parse(localStorage.getItem('downhill.best.v1')); if (typeof best?.time !== 'number') best = null; } catch { /* 記録なし */ }
+  try { best = JSON.parse(localStorage.getItem('downhill.best.v2')); if (typeof best?.time !== 'number') best = null; } catch { /* 記録なし */ }
   const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
   const say = (t, kind = '') => { const m = el('msg'); m.textContent = t; m.className = kind; void m.offsetWidth; m.classList.add('show'); toast = 1.5; };
   const show = s => { state = s; body.classList.toggle('riding', s === 'ride'); el('title').hidden = s !== 'title'; el('hud').hidden = s !== 'ride'; el('result').hidden = s !== 'result'; };
@@ -36,7 +36,7 @@ async function boot() {
   function jump(q) { if (state !== 'ride') start(); setPause(false); const s = START + (track.finish - START) * q; r = newRun(s, 16); practice = true; r.splits = [0, 0, 0].slice(0, Math.floor(q * 4)); place(r, s, 16); fx.reset(); snap = true; el('split').textContent = '記録なし'; }
   function finish() {
     const rec = !practice && r.started && (!best || r.time < best.time), old = best;
-    if (rec) { best = { time: r.time, splits: r.splits, misses: r.misses }; try { localStorage.setItem('downhill.best.v1', JSON.stringify(best)); } catch { /* 保存不可 */ } }
+    if (rec) { best = { time: r.time, splits: r.splits, misses: r.misses }; try { localStorage.setItem('downhill.best.v2', JSON.stringify(best)); } catch { /* 保存不可 */ } }
     el('r-head').textContent = practice ? '練習おわり' : r.misses === 0 ? 'ノーミス！' : rec ? '自己ベスト' : 'ゴール';
     el('r-time').textContent = practice ? '--:--' : fmt(r.time); el('r-best').textContent = practice ? '途中からの走行は記録されません' : rec ? (old ? `自己ベスト更新 −${(old.time - r.time).toFixed(2)}秒` : '最初の記録です') : `ベストまで +${(r.time - best.time).toFixed(2)}秒`;
     el('r-top').textContent = (r.top * 3.6).toFixed(0); el('r-miss').textContent = r.misses; el('r-near').textContent = r.nears || 0;
@@ -56,7 +56,7 @@ async function boot() {
     else if ((c === 'Escape' || c === 'KeyP') && state === 'ride') setPause(!paused);
     else if (c === 'Enter' && state !== 'ride' && e.target.tagName !== 'BUTTON') start();
   });
-  const clearBest = () => { best = null; el('t-best').textContent = ''; try { localStorage.removeItem('downhill.best.v1'); } catch { /* 保存不可 */ } };
+  const clearBest = () => { best = null; el('t-best').textContent = ''; try { localStorage.removeItem('downhill.best.v2'); } catch { /* 保存不可 */ } };
   const tuner = initTuner({ jump, resize, clearBest }); let snap = true, kick = 0;
   for (const id of ['b-start', 'b-again', 'b-restart']) el(id).onclick = start;
   el('b-resume').onclick = () => { setPause(false); el('b-resume').blur(); }; el('open-tuner').onclick = () => tuner.toggle(); el('b-pause').onclick = () => setPause(!paused);
@@ -94,7 +94,7 @@ async function boot() {
       if (state === 'title' && r.done) { r = newRun(START + 40, 16); fx.reset(); snap = true; } }
     pose(); rider.update(r, dt, mat); fx.update(r, pos, fwd, dt, P, calm); camera(dt); world.update(pos, fwd); updateAudio(r, P, !paused && state !== 'title');
     if (toast > 0 && (toast -= dt) <= 0) el('msg').classList.remove('show');
-    if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.s - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
+    if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); el('hud').classList.toggle('hot', r.mode === 'ride' && !r.done && overspeed(r, P) > 0.5); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.s - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
     tuner.update(r); gl.render(scene, cam);
   }
   resize(); show('title'); el('t-best').textContent = best ? `ベスト ${fmt(best.time)}` : ''; el('loading').remove();
