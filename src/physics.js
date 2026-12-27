@@ -20,7 +20,7 @@ export function newRun(s = START, v = 5) {
   const f = frame(s), lat = -0.35 * f.half, C = track.course;
   return {
     x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s, p: progress(s), cuts: 0, lat, idx: f.i, f,
-    lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, slip: false, hold: 0, holdDir: 1, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
+    lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, slip: false, soft: false, hold: 0, holdDir: 1, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
     air: 0, y: 0, vy: 0, airT: 0, land: 0, stair: false,
     mode: 'ride', bail: 0, safe: 0, off: false, time: 0, misses: 0, top: 0, near: 0, dist: 0, splits: [], started: false, done: false,
     cars: C.cars.map(c => ({ trig: c[0], ahead: c[1], v: c[2], on: false, gone: false, s: 0, lat: 0, side: c[2] > 0 ? -1 : 1, passed: false, small: frame(c[0] + c[1]).half < 4 })),
@@ -31,7 +31,7 @@ export function newRun(s = START, v = 5) {
 export function place(r, s, v) {
   const f = frame(s), lat = -0.26 * f.half;
   Object.assign(r, { x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s: f.s, p: progress(f.s), lat, idx: f.i, f, lean: 0, beta: 0,
-    sliding: false, slip: false, hold: 0, wobble: 0, mode: 'ride', bail: 0, fall: false, air: 0, land: 0, safe: 1.5 });
+    sliding: false, slip: false, soft: false, hold: 0, wobble: 0, mode: 'ride', bail: 0, fall: false, air: 0, land: 0, safe: 1.5 });
 }
 
 /** 1ステップ進める。inp: {steer:-1..1, tuck, brake:0..1, slide:bool}  emit(name, value) */
@@ -87,6 +87,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
     r.beta -= d; r.dir -= d * P.slideHook;
   }
   const sb = Math.sin(r.beta);
+  if (r.slip) r.soft = true; else if (r.sliding || Math.abs(sb) < 0.03) r.soft = false;      // 傾けて入ったスライドは、板が戻りきるまで減速が弱い
 
   // ---- 旋回 ----
   const flying = r.air > 0; r.stair = !flying && !!track.stair[r.idx];
@@ -109,7 +110,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
   // ---- 加減速 ----
   const drag = (P.dragStand + (P.dragTuck - P.dragStand) * r.tuck) * (1 - r.flow * P.flowCut);
   let a = G * f.grade * Math.cos(rel) * P.slopeMul * (track.course.pull || 1) - P.rolling - drag * r.v * r.v;
-  a -= P.slideFriction * Math.abs(sb) + P.carveScrub * Math.abs(r.lean) * gripA + P.brake * r.brake;
+  a -= P.slideFriction * (r.soft ? P.slipFriction : 1) * Math.abs(sb) + P.carveScrub * Math.abs(r.lean) * gripA + P.brake * r.brake;
   if (r.stair) a -= P.stairDrag;
   if (flying) a = -drag * r.v * r.v;
   if (pushing && !flying) a += P.pushAccel;

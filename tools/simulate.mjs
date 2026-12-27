@@ -31,6 +31,10 @@ const idle = run(DEFAULTS, 120, () => ({ steer: 0, tuck: 0, brake: 0, slide: fal
   const off = { ...DEFAULTS, noAssist: 1, traffic: 0, obstacles: 0, slideTurn: 0, slideHook: 0 }, on = { ...off, noAssist: 0 };
   check(turn(off) < 1e-9 && turn(off, true) < 1e-9 && turn(off, false, true) < 1e-9 && turn(on) > 1e-4 && turn(on, true) > 1e-3, 'アシスト全切りで道なりに向かない');
 }
+{ // 同じ時間だけ横を向いたときの減速を比べる
+  const i = T.k.slice(0, T.n - 100).findIndex((k, i) => i > 60 && k > 0.008), P = { ...DEFAULTS, traffic: 0, obstacles: 0 }, lost = slide => { const r = newRun(i * DS, 20); let t0 = 0, v0 = 0; for (let t = 0; t < 1.1; t += 1 / 120) { step(r, { steer: 1, tuck: 0, brake: 0, slide: slide && t > 0.49 }, P, 1 / 120); if (r.sliding && !t0) { t0 = t; v0 = r.v; } if (t0 && t - t0 > 0.4) break; } return v0 - r.v; };
+  const a = lost(false), b = lost(true); check(b > 0 && a < b * 0.7, `滑り出しの減速はスライドより小さい (0.4秒で ${(a * 3.6).toFixed(1)} / ${(b * 3.6).toFixed(1)} km/h)`);
+}
 if (T.cuts.length) {
   for (const c of T.cuts) console.log(`近道 ${c.F * 2}→${c.M * 2}m: ${(c.M - c.F) * 2}m が ${(c.b - c.a) * 2}m  最大勾配 ${(c.max * 100).toFixed(0)}%  最小半径 ${(1 / Math.max(...T.k.slice(c.a, c.b).map(Math.abs))).toFixed(0)}m  分岐 ${c.decide}`);
   const s = run(DEFAULTS, 120, (r, P) => botInput(r, P, true)); console.log('近道:', JSON.stringify(s));
