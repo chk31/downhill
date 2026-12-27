@@ -1,7 +1,8 @@
 // コースごとの景色を組み立て、切り替え時に前の景色を片付ける
 import * as THREE from '../lib/three.module.min.js';
 import { track } from './track.js';
-import { buildToge, reseed, vmat } from './world.js';
+import { reseed, vmat } from './world.js';
+import { buildToge } from './world-toge.js';
 import { buildToge2 } from './world-toge2.js';
 import { buildCity } from './world-city.js';
 import { buildCyber } from './world-cyber.js';

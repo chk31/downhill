@@ -46,7 +46,7 @@ function addCuts(T, A, SEG) {
     const cut = { ...c, a: base, b: base + nb, F, M, side: 0, decide: 0, max: Math.max(...q.grade) };
     for (let i = base; i <= base + nb; i++) { T.left[i] = c.left; T.right[i] = c.right; T.zone[i] = c.kind; }
     // 本線の各点から見た近道の横位置。分かれ目の前後は壁をなくす
-    const see = (i, from, to, ref) => { let bd = 1e18, l = 0; for (let j = from; j <= to; j++) { const d = (A.x[j] - A.x[i]) ** 2 + (A.z[j] - A.z[i]) ** 2; if (d < bd) { bd = d; l = -(A.x[j] - A.x[i]) * Math.cos(A.h[i]) + (A.z[j] - A.z[i]) * Math.sin(A.h[i]); T.sep[i] = [l, j]; } } return T.sep[i][0]; };
+    const see = (i, from, to, ref) => { let bd = 1e18, l = 0; for (let j = from; j <= to; j++) { const d = (A.x[j] - A.x[i]) ** 2 + (A.z[j] - A.z[i]) ** 2; if (d < bd) { bd = d; l = -(A.x[j] - A.x[i]) * Math.cos(A.h[i]) + (A.z[j] - A.z[i]) * Math.sin(A.h[i]); T.sep[i] = [l, j]; } } T.sep[i][2] = l; T.sep[i][0] = (Math.sign(l) || 1) * (bd < 4 ? Math.abs(l) : Math.sqrt(bd)); return T.sep[i][0]; };      // 本線が曲がっても縮まないよう、離れたら実距離で測る
     const set = (i, l, t) => { (l > 0 ? T.right : T.left)[i] = t; }, near = c.half + A.half[F];
     for (let i = F, open = 1; i < F + 40; i++) { const l = see(i, base, base + nb), d = Math.abs(l); if (d > 0.3 && !cut.side) cut.side = Math.sign(l); if (open && d > near + 0.6) { open = 0; cut.decide = i * DS; } if (open) set(i, cut.side || 1, 'f'); else if (d < near + 5) set(i, l, 'g'); else break; }
     for (let i = F - 1; i <= F + 6; i++) if (cut.side) { set(i, cut.side, 'f'); if (T.sep[i] === undefined) T.sep[i] = [0, base]; }
@@ -125,7 +125,7 @@ export function drop(f, lat) {
 export const surfaceY = (f, lat) => f.y - lat * f.bank + drop(f, lat);
 export const sideType = (i, side) => (side > 0 ? track.right : track.left)[i];
 /** その側で走れる最大の |lat| */
-export const limit = (i, side) => { const t = sideType(i, side); if (t === 'f') { const o = track.sep[i]; return o ? Math.max(track.half[i] + track.edge[i], Math.abs(o[0]) + track.half[o[1]] + track.edge[o[1]]) : 99; } return track.half[i] + (t === 'o' ? track.open : t === 'v' ? 0.25 : track.edge[i] - 0.35); };
+export const limit = (i, side) => { const t = sideType(i, side); if (t === 'f') { const o = track.sep[i]; return o ? Math.max(track.half[i] + track.edge[i], Math.abs(o[2] ?? o[0]) + track.half[o[1]] + track.edge[o[1]]) : 99; } return track.half[i] + (t === 'o' ? track.open : t === 'v' ? 0.25 : track.edge[i] - 0.35); };
 
 export function toWorld(s, lat, o = {}) {
   const f = frame(s); o.x = f.x - Math.cos(f.h) * lat; o.z = f.z + Math.sin(f.h) * lat; o.y = surfaceY(f, lat); o.h = f.h; o.f = f;

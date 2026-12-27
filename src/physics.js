@@ -154,10 +154,10 @@ function enter(r, j, emit) { locate(r.x, r.z, j, r.f); r.s = r.f.s; r.lat = r.f.
 function fork(r, s0, emit) {
   // 近道の外壁に触れたら、もう近道側にいる。壁との角度は近道の向きで測る
   if (r.idx < track.n && sideType(r.idx, r.lat < 0 ? -1 : 1) === 'f' && Math.abs(r.lat) > limit(r.idx, r.lat)) {
-    const o = track.sep[r.idx]; if (o && o[1] >= track.n && Math.abs(o[0]) > 2) return enter(r, o[1], emit);
+    const o = track.sep[r.idx]; if (o && o[1] >= track.n && Math.abs(o[2] ?? 0) > 2) return enter(r, o[1], emit);
   }
   for (const c of track.cuts) if (s0 < c.decide && r.s >= c.decide) {
-    const [l, j] = track.sep[c.decide / 2]; if (r.lat * c.side < Math.abs(l) - track.half[j] - 0.3) continue;
+    const [, j, l] = track.sep[c.decide / 2]; if (r.lat * c.side < Math.abs(l) - track.half[j] - 0.3) continue;
     return enter(r, j, emit);
   }
 }
