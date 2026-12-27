@@ -52,11 +52,12 @@ export function makeTerrain(opt = { sea: true, hill: 105, rough: 1 }) {
   for (let i = 0; i < T.n; i++) if (isBridge[i]) { let e = 0; while (e < 14 && isBridge[i - e] && isBridge[i + e]) e++; br[i] = smooth(2, 14, e); }
   const W = HALF;
   for (let j = 0; j < G.nz; j++) {
-    const z = G.z0 + j * CELL; const cand = []; for (let i = 0; i < T.n; i += 2) if (Math.abs(T.z[i] - z) < 420) cand.push(i);
+    const z = G.z0 + j * CELL; const cand = []; for (const [a, b] of T.paths) for (let i = a; i < b; i += 2) if (Math.abs(T.z[i] - z) < 420) cand.push(i);
     for (let g = 0; g < G.nx; g++) {
-      const x = G.x0 + g * CELL, id = j * G.nx + g; let bd = 1e18, bi = 0, sw = 0, sh = 0, sb = 0;
+      const x = G.x0 + g * CELL, id = j * G.nx + g; let bd = 1e18, bi = 0, floor = Infinity, sw = 0, sh = 0, sb = 0;
       for (let q = 0; q < cand.length; q++) {
         const i = cand[q], dx = x - T.x[i], dz = z - T.z[i], d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; bi = i; }
+        if (opt.narrow && d2 < 196 && d2 < (T.half[i] + T.edge[i] + 9) ** 2) floor = Math.min(floor, T.y[i] - 1.15);
         if (q % 4 === 0) { const w = 1 / (d2 * Math.sqrt(d2) + 60); sw += w; sh += w * T.y[i]; }
       }
       const h = T.h[bi], dx = x - T.x[bi], dz = z - T.z[bi], along = dx * Math.sin(h) + dz * Math.cos(h);
@@ -68,9 +69,10 @@ export function makeTerrain(opt = { sea: true, hill: 105, rough: 1 }) {
       nat += ((noise(x / 70, z / 70) - 0.45) * 30 + (noise(x / 24, z / 24) - 0.5) * 9) * opt.rough * (1 - end * 0.8);
       nat += (-14 - nat) * smooth(T.z[T.n - 1] - 25, T.z[T.n - 1] + 45, z);      // コース終端の先は海
       const roadY = T.y[bi] - along * T.grade[bi] - Math.max(-W - 2, Math.min(W + 2, lat)) * T.bank[bi] - 0.95;
-      const near = roadY + (side === 'w' && opt.sea ? 5.6 * smooth(W + 7, W + 12, d) : 0);
-      let y = near + (nat - near) * smooth(W + 11, W + 62, d);
-      y -= br[bi] * 30 * (1 - smooth(50, 150, d));
+      const w0 = opt.narrow ? T.half[bi] + T.edge[bi] : W, near = roadY + (side === 'w' && opt.sea ? (opt.narrow ? 4 : 5.6) * smooth(w0 + 7, w0 + 12, d) : 0);
+      let y = near + (nat - near) * smooth(w0 + 11, w0 + 62, d);
+      if (opt.narrow) y = Math.min(y, floor);
+      y -= (br[bi] || 0) * 30 * (1 - smooth(50, 150, d));
       G.h[id] = y; G.d[id] = d; G.near[id] = bi; G.lat[id] = lat;
     }
   }
@@ -156,7 +158,7 @@ export function blob(b, r, x, y, z, cols, sq = 0.85) {
   for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); const k = 0.82 + 0.36 * hash(Math.round(v.x * 40), Math.round(v.y * 40 + v.z * 90)); a.setXYZ(i, v.x * k + x, v.y * k * sq + y, v.z * k + z); }
   for (let i = 0; i < a.count; i += 3) { const p = [0, 1, 2].map(q => V().fromBufferAttribute(a, i + q)); b.tri(...p, C(cols[(hash(i, r) * cols.length) | 0])); }
 }
-function kinds() {
+export function kinds() {
   const K = {}, mk = f => { const b = new Builder(); f(b); return b.geometry(); };
   const trunk = (b, h, r, c = '#7a5a42') => b.geo(new THREE.CylinderGeometry(r * 0.7, r, h, 5), new THREE.Matrix4().makeTranslation(0, h / 2 - 0.4, 0), C(c));
   const cedar = cols => mk(b => { trunk(b, 3, 0.28); [[2.3, 4.6, 3.6], [1.85, 4.2, 6], [1.3, 3.8, 8.3]].forEach(([r, h, y], i) => b.geo(new THREE.ConeGeometry(r, h, 6), new THREE.Matrix4().makeRotationY(i).setPosition(0, y, 0), C(cols[i]))); });
@@ -243,14 +245,16 @@ function landmarks(scene) {
   for (const x of [-4, 4]) b.box(0.9, 11, 0.9, x, 4.5, 0, '#d8492f', tm); b.box(12, 0.9, 1.1, 0, 10, 0, '#d8492f', tm); b.box(13, 0.5, 1.4, 0, 10.7, 0, '#3a3437', tm); b.box(9.4, 0.7, 0.7, 0, 7.9, 0, '#d8492f', tm);
   const L = V(tx - 330, 0, tz + 90); b.geo(new THREE.ConeGeometry(60, 34, 7), new THREE.Matrix4().makeTranslation(L.x, 6, L.z), C('#7d9a58')); b.geo(new THREE.CylinderGeometry(3.4, 5, 32, 8), new THREE.Matrix4().makeTranslation(L.x, 36, L.z), C('#faf4e6')); b.geo(new THREE.CylinderGeometry(3, 3, 5, 8), new THREE.Matrix4().makeTranslation(L.x, 54, L.z), C('#d8492f'));
   const m = new THREE.Mesh(b.geometry(), vmat); m.castShadow = true; scene.add(m);
+  farHills(scene);
+}
+export function farHills(scene, tint = ['#7fa3a3', '#8badaa', '#97b8b2']) {
   // 遠景の山並みと島。霧の色を混ぜて距離を出す
   const far = new Builder(), cone = (x, z, r, h, c) => { const g = new THREE.ConeGeometry(r, h, 7, 2), a = g.attributes.position; for (let i = 0; i < a.count; i++) if (a.getY(i) < h / 2 - 1) { const k = 0.8 + 0.4 * hash(Math.round(a.getX(i)), Math.round(a.getZ(i))); a.setX(i, a.getX(i) * k); a.setZ(i, a.getZ(i) * k); } far.geo(g, new THREE.Matrix4().makeTranslation(x, h / 2 - 20, z), C(c)); };
-  for (let i = 0; i < 26; i++) cone(rr(520, 1500), rr(-900, 4700), rr(260, 480), rr(260, 620), ['#7fa3a3', '#8badaa', '#97b8b2'][i % 3]);
-  for (let i = 0; i < 9; i++) cone(rr(-700, 700), rr(-1500, -700), rr(300, 500), rr(450, 760), '#8badaa');
-  for (const [x, z, r, h] of [[-1500, 2600, 300, 170], [-1900, 900, 420, 260], [-1100, 5200, 260, 150], [700, 6200, 420, 230], [-2300, 4300, 500, 300], [-100, 6900, 300, 120]]) cone(x, z, r, h, '#86aeb0');
+  for (let i = 0; i < 26; i++) cone(rr(520, 1500), rr(-900, 4700), rr(260, 480), rr(260, 620), tint[i % 3]);
+  for (let i = 0; i < 9; i++) cone(rr(-700, 700), rr(-1500, -700), rr(300, 500), rr(450, 760), tint[1]);
+  for (const [x, z, r, h] of [[-1500, 2600, 300, 170], [-1900, 900, 420, 260], [-1100, 5200, 260, 150], [700, 6200, 420, 230], [-2300, 4300, 500, 300], [-100, 6900, 300, 120]]) cone(x, z, r, h, tint[0]);
   scene.add(new THREE.Mesh(far.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false })));
 }
-
 /** 空・霧・光。o で配色を変える */
 export function atmosphere(root, o) {
   const v3 = h => { const c = new THREE.Color().setStyle(h, THREE.LinearSRGBColorSpace); return V(c.r, c.g, c.b); }, sunDir = V(...o.sunDir).normalize();

@@ -1,5 +1,5 @@
 // 走りの本体。描画に依存しないので node でも回せる (tools/simulate.mjs)
-import { track, frame, locate, limit, sideType, surfaceY, START } from './track.js';
+import { track, frame, locate, limit, sideType, surfaceY, progress, cutAt, START } from './track.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const ease = (r, dt) => 1 - Math.exp(-r * dt);
 const G = 9.81;
@@ -18,7 +18,7 @@ export function overspeed(r, P) {
 export function newRun(s = START, v = 5) {
   const f = frame(s), lat = -0.35 * f.half, C = track.course;
   return {
-    x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s, lat, idx: f.i, f,
+    x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s, p: progress(s), cuts: 0, lat, idx: f.i, f,
     lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
     air: 0, y: 0, vy: 0, airT: 0, land: 0, stair: false,
     mode: 'ride', bail: 0, safe: 0, off: false, time: 0, misses: 0, top: 0, near: 0, dist: 0, splits: [], started: false, done: false,
@@ -29,7 +29,7 @@ export function newRun(s = START, v = 5) {
 
 export function place(r, s, v) {
   const f = frame(s), lat = -0.26 * f.half;
-  Object.assign(r, { x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s: f.s, lat, idx: f.i, f, lean: 0, beta: 0,
+  Object.assign(r, { x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s: f.s, p: progress(f.s), lat, idx: f.i, f, lean: 0, beta: 0,
     sliding: false, wobble: 0, mode: 'ride', bail: 0, fall: false, air: 0, land: 0, safe: 1.5 });
 }
 
@@ -44,8 +44,8 @@ export function step(r, inp, P, dt, emit = () => {}) {
     r.bail += dt; r.air = Math.max(0, r.air - 7 * dt); r.v *= Math.exp(-2.6 * dt); r.tuck = r.brake = r.push = 0; r.latAcc = 0;
     move(r, dt); const lim = limit(r.idx, r.lat); if (!r.fall && Math.abs(r.lat) > lim) shift(r, clamp(r.lat, -lim, lim));
     if (r.bail >= P.bailTime) {
-      for (const c of r.cars) if (c.on && Math.abs(c.s - r.s) < 70) { c.on = false; c.gone = true; }
-      for (const c of r.cones) if (Math.abs(c.s - r.s) < 40) c.hit = c.passed = true;
+      for (const c of r.cars) if (c.on && Math.abs(c.s - r.p) < 70) { c.on = false; c.gone = true; }
+      for (const c of r.cones) if (Math.abs(c.s - r.p) < 40) c.hit = c.passed = true;
       place(r, r.s, P.respawnSpeed); emit('respawn');
     }
     return;
@@ -102,11 +102,11 @@ export function step(r, inp, P, dt, emit = () => {}) {
   if (r.stair) a -= P.stairDrag;
   if (flying) a = -drag * r.v * r.v;
   if (pushing && !flying) a += P.pushAccel;
-  r.off = !flying && Math.abs(r.lat) > f.half + 0.35;
+  r.off = !flying && Math.abs(r.lat) > f.half + 0.35 && !/[fg]/.test(sideType(r.idx, r.lat < 0 ? -1 : 1));
   if (r.off) a -= P.offroadDrag * Math.min(1, r.v / 8);
   r.acc = a; r.v = Math.max(0, r.v + a * dt); r.top = Math.max(r.top, r.v);
 
-  const s0 = r.s, g0 = f.grade; move(r, dt); jump(r, P, dt, s0, g0, emit);
+  const s0 = r.s, g0 = f.grade; move(r, dt); fork(r, s0, emit); jump(r, P, dt, s0, g0, emit);
   if (r.stair && r.wobble < 0.8) r.wobble = Math.min(0.8, r.wobble + dt * P.stairWobble * (r.v / 20) * (0.6 + Math.abs(r.lean)));
 
   // ---- ふらつき ----
@@ -131,11 +131,23 @@ export function step(r, inp, P, dt, emit = () => {}) {
   // ---- フロー・計測 ----
   if (r.v > P.flowMin && !r.off) r.flow = Math.min(1, r.flow + P.flowGain * (r.v / 25) * dt * (r.sliding ? 1.6 : 1));
   else r.flow = Math.max(0, r.flow - 0.06 * dt);
-  if (!r.started && r.s > START + 6) { r.started = true; emit('start'); }
-  for (let i = r.splits.length; i < 3 && r.s > START + (track.finish - START) * (i + 1) / 4; i++) { r.splits.push(r.time); emit('split', i); }
-  if (!r.done && r.s >= track.finish) { r.done = true; emit('finish'); }
+  if (!r.started && r.p > START + 6) { r.started = true; emit('start'); }
+  for (let i = r.splits.length; i < 3 && r.p > START + (track.finish - START) * (i + 1) / 4; i++) { r.splits.push(r.time); emit('split', i); }
+  if (!r.done && r.p >= track.finish) { r.done = true; emit('finish'); }
 }
 
+/** 分かれ目を通過した瞬間に、近い側の道へ乗り換える。合流は locate が自動で本線に戻す */
+function enter(r, j, emit) { locate(r.x, r.z, j, r.f); r.s = r.f.s; r.lat = r.f.lat; r.idx = r.f.i; r.p = progress(r.s); r.cuts++; emit('cut'); }
+function fork(r, s0, emit) {
+  // 近道の外壁に触れたら、もう近道側にいる。壁との角度は近道の向きで測る
+  if (r.idx < track.n && sideType(r.idx, r.lat < 0 ? -1 : 1) === 'f' && Math.abs(r.lat) > limit(r.idx, r.lat)) {
+    const o = track.sep[r.idx]; if (o && o[1] >= track.n && Math.abs(o[0]) > 2) return enter(r, o[1], emit);
+  }
+  for (const c of track.cuts) if (s0 < c.decide && r.s >= c.decide) {
+    const [l, j] = track.sep[c.decide / 2]; if (r.lat * c.side < Math.abs(l) - track.half[j] - 0.3) continue;
+    return enter(r, j, emit);
+  }
+}
 /** 段差で飛び出し、落ちてくる路面に追いつくまで空中にいる */
 function jump(r, P, dt, s0, g0, emit) {
   const ground = surfaceY(r.f, r.lat);
@@ -144,14 +156,14 @@ function jump(r, P, dt, s0, g0, emit) {
     if (r.air <= 0) { r.air = 0; r.land = 1; r.wobble = Math.min(0.85, r.wobble + P.landWobble * (1 + 2 * Math.abs(Math.sin(r.beta)))); emit('land', r.airT); }
     return;
   }
-  for (const [s, h] of track.course.jumps || []) if (s0 < s && r.s >= s && r.v > 4) {
+  for (const [s, h] of track.jumps) if (s0 < s && r.s >= s && r.s - s0 < 20 && r.v > 4) {
     r.y = ground + h * Math.min(1, (r.s - s) / 2) + 0.01; r.vy = -g0 * r.v + P.jumpPop; r.airT = 0; r.air = r.y - ground; emit('jump');
   }
 }
 function move(r, dt) {
   const d = r.v * dt / Math.hypot(1, r.f.grade); r.dist += d;
   r.x += Math.sin(r.dir) * d; r.z += Math.cos(r.dir) * d;
-  locate(r.x, r.z, r.idx, r.f); r.s = r.f.s; r.lat = r.f.lat; r.idx = r.f.i;
+  locate(r.x, r.z, r.idx, r.f); r.s = r.f.s; r.lat = r.f.lat; r.idx = r.f.i; r.p = progress(r.s);
 }
 function shift(r, lat) {
   r.x = r.f.x - Math.cos(r.f.h) * lat; r.z = r.f.z + Math.sin(r.f.h) * lat; r.lat = r.f.lat = lat;
@@ -163,20 +175,20 @@ function crash(r, P, emit, why) {
 function traffic(r, P, dt, emit) {
   if (P.traffic) for (const c of r.cars) {
     if (c.gone) continue;
-    if (!c.on) { if (r.s > c.trig && r.s < c.trig + 60) { c.on = true; c.s = c.trig + c.ahead; } else continue; }
+    if (!c.on) { if (r.p > c.trig && r.p < c.trig + 60) { c.on = true; c.s = c.trig + c.ahead; } else continue; }
     c.s += c.v * dt; c.lat = c.side * 0.5 * track.half[Math.max(0, Math.min(track.n - 1, c.s / 2 | 0))];
     const [hl, hw] = c.small ? SIZE.small : SIZE.car;
-    if (c.s < r.s - 60 || c.s > track.len - 60 || c.s < 20) { c.on = false; c.gone = true; continue; }
-    if (r.mode !== 'ride') continue;
-    const ds = c.s - r.s, dl = Math.abs(c.lat - r.lat);
+    if (c.s < r.p - 60 || c.s > track.len - 60 || c.s < 20) { c.on = false; c.gone = true; continue; }
+    if (r.mode !== 'ride' || r.idx >= track.n) continue;
+    const ds = c.s - r.p, dl = Math.abs(c.lat - r.lat);
     if (r.air < 1.5 && Math.abs(ds) < hl && dl < hw) crash(r, P, emit, track.course.words.car);
     else if (ds < 0 && !c.passed) { c.passed = true; if (dl < hw + 1.8 && r.v > 12) nearMiss(r, P, emit); }
   }
-  if (P.obstacles && r.mode === 'ride') for (const c of r.cones) {
-    if (c.hit || Math.abs(c.s - r.s) > 4) continue;
+  if (P.obstacles && r.mode === 'ride' && r.idx < track.n) for (const c of r.cones) {
+    if (c.hit || Math.abs(c.s - r.p) > 4) continue;
     const dl = Math.abs(c.lat - r.lat);
-    if (Math.abs(c.s - r.s) < 0.6 && dl < 0.5 && r.air < 0.6) { c.hit = c.passed = true; r.v *= 0.85; r.flow *= 0.3; r.wobble = Math.min(0.85, r.wobble + 0.3); emit('cone', c); }
-    else if (c.s < r.s && !c.passed) { c.passed = true; if (dl < 1.3 && r.v > 12 && r.s - r.near > 15) { r.near = r.s; nearMiss(r, P, emit); } }
+    if (Math.abs(c.s - r.p) < 0.6 && dl < 0.5 && r.air < 0.6) { c.hit = c.passed = true; r.v *= 0.85; r.flow *= 0.3; r.wobble = Math.min(0.85, r.wobble + 0.3); emit('cone', c); }
+    else if (c.s < r.p && !c.passed) { c.passed = true; if (dl < 1.3 && r.v > 12 && r.p - r.near > 15) { r.near = r.p; nearMiss(r, P, emit); } }
   }
 }
 function nearMiss(r, P, emit) { r.flow = Math.min(1, r.flow + P.flowNear); emit('near'); }

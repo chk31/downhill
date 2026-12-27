@@ -59,6 +59,7 @@ async function boot() {
   }
   const emit = (e, v) => {
     if (state !== 'ride') return; sfx[e]?.(v);
+    if (e === 'cut') say('近道', 'good');
     if (e === 'near') { r.nears = (r.nears || 0) + 1; say('ニアミス', 'good'); }
     if (e === 'scrape') { say('接触', 'bad'); kick = 0.5; } if (e === 'land') kick = Math.max(kick, 0.4); if (e === 'cone') { say(track.course.words.cone, 'bad'); kick = 0.35; } if (e === 'bail') { say(v, 'bad'); kick = 1; }
     if (e === 'respawn') snap = true;
@@ -117,7 +118,7 @@ async function boot() {
       if (state === 'title' && r.done) demo(); }
     pose(); rider.update(r, dt, mat); fx.update(r, pos, fwd, dt, P, calm); camera(dt); world.update(pos, fwd); world.tick?.(dt); updateAudio(r, P, !paused && state !== 'title');
     if (toast > 0 && (toast -= dt) <= 0) el('msg').classList.remove('show');
-    if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); el('hud').classList.toggle('hot', r.mode === 'ride' && !r.done && overspeed(r, P) > 0.5); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.s - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
+    if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); el('hud').classList.toggle('hot', r.mode === 'ride' && !r.done && overspeed(r, P) > 0.5); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.p - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
     tuner.update(r); gl.render(scene, cam);
   }
   resize(); show('title'); cards(); el('loading').remove();

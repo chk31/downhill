@@ -1,15 +1,17 @@
 // 自動走行。タイトル画面のデモ・ゴール後の流し・自動検証に使う
-import { frame } from './track.js';
+import { frame, track } from './track.js';
 import { gripAt } from './physics.js';
-export function botInput(r, P) {
-  const look = 5 + r.v * 0.55, a = frame(r.s + look);
+export function botInput(r, P, useCut = false) {
+  // 近道を使うときは、入口の先を近道側の道として読む
+  const cut = useCut && r.idx < track.n && track.cuts.find(c => r.s > c.F * 2 - 45 && r.s < c.decide), ahead = d => { const s = r.s + d; return frame(cut && s > cut.F * 2 ? cut.a * 2 + s - cut.F * 2 : s); };
+  const look = 5 + r.v * 0.55, a = ahead(look);
   const w = a.half / 4.6, m = Math.min(2.6, a.half - 1.5); let lat = Math.max(-m, Math.min(m, a.k * 90 * w));     // カーブの内側へ寄せる
   // 近い順に1つだけ避ける。車は車線の反対側、障害物は開いている側へ
   let hot = 4;
-  if (P.obstacles) { const near = r.cones.filter(c => !c.hit && c.s > r.s - 2 && c.s < r.s + r.v * 1.7);
-    if (near.length) { const c = near.reduce((t, c) => t + c.lat, 0) / near.length; hot = Math.max(0, near[0].s - r.s) / Math.max(5, r.v); lat = Math.abs(c) < 0.5 * w ? -3 * w : c > 0 ? -1.8 * w : 1.9 * w; } }
-  if (P.traffic) for (const c of r.cars) {
-    if (!c.on) continue; const d = c.s - r.s, t = Math.max(0, d) / Math.max(2, r.v - c.v);
+  if (P.obstacles && r.idx < track.n) { const near = r.cones.filter(c => !c.hit && c.s > r.p - 2 && c.s < r.p + r.v * 1.7);
+    if (near.length) { const c = near.reduce((t, c) => t + c.lat, 0) / near.length; hot = Math.max(0, near[0].s - r.p) / Math.max(5, r.v); lat = Math.abs(c) < 0.5 * w ? -3 * w : c > 0 ? -1.8 * w : 1.9 * w; } }
+  if (P.traffic && r.idx < track.n) for (const c of r.cars) {
+    if (!c.on) continue; const d = c.s - r.p, t = Math.max(0, d) / Math.max(2, r.v - c.v);
     if (d > -4 && t < Math.max(hot, 1.3) && t < 4 && Math.abs(lat - c.lat) < 2.5 * w) lat = c.lat > 0 ? -2.2 * w : 1.9 * w;
   }
   const tx = a.x - Math.cos(a.h) * lat, tz = a.z + Math.sin(a.h) * lat;
@@ -18,12 +20,12 @@ export function botInput(r, P) {
   const vmax = f => Math.sqrt(gripAt(f, P) * 0.78 / Math.max(1e-4, Math.abs(f.k) * (1 - P.assist)));
   let over = 0, brake = 0;
   for (let d = 0; d < 6 + r.v * 2.4; d += 4) {
-    const f = frame(r.s + d), o = r.v - vmax(f);
+    const f = ahead(d), o = r.v - vmax(f);
     if (d < 4 + r.v * 0.45 && o > over) over = o;
     if (r.v - Math.sqrt((vmax(f) + 9 * w) ** 2 + 2 * 2.5 * d) > 0) brake = 1;      // スライドでも足りない速度だけ先に落とす
   }
   const slide = over > (r.sliding ? 0 : 1) && Math.abs(r.f.k) > 0.004;
-  const kNow = Math.max(Math.abs(r.f.k), Math.abs(frame(r.s + r.v * 0.5).k));
+  const kNow = Math.max(Math.abs(r.f.k), Math.abs(ahead(r.v * 0.5).k));
   const drift = Math.abs(e) > 0.13;                                   // 狙いから流されている
   const tight = drift || kNow * r.v * r.v * (1 - P.assist) > gripAt(r.f, P) * P.tuckGrip * 0.75;   // タックでは曲がりきれない
   if (slide) return { steer: Math.max(-1, Math.min(1, -e * 4)), tuck: 0, brake: 0, slide };

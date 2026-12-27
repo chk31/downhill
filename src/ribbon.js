@@ -8,10 +8,10 @@ export const markMat = new THREE.MeshLambertMaterial({ vertexColors: true, side:
 export const lineGlow = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
 /** 小数サンプル位置 q の、横 lat・高さ y の点 */
 export function at(q, lat, y) {
-  q = Math.max(0, Math.min(T.n - 1.001, q)); const i = q | 0, f = q - i, l = a => a[i] + (a[i + 1] - a[i]) * f, h = l(T.h);
+  q = q < T.n ? Math.max(0, Math.min(T.n - 1.001, q)) : Math.min(T.x.length - 1.001, q); const i = q | 0, f = q - i, l = a => a[i] + (a[i + 1] - a[i]) * f, h = l(T.h);
   return new THREE.Vector3(l(T.x) - Math.cos(h) * lat, l(T.y) - lat * l(T.bank) + y, l(T.z) + Math.sin(h) * lat);
 }
-export const yaw = q => { const i = Math.max(0, Math.min(T.n - 2, q | 0)); return T.h[i] + (T.h[i + 1] - T.h[i]) * (q - i); };
+export const yaw = q => { const i = Math.max(0, q < T.n ? Math.min(T.n - 2, q | 0) : Math.min(T.x.length - 2, q | 0)); return T.h[i] + (T.h[i + 1] - T.h[i]) * (q - i); };
 export const basis = (q, lat, y, ry = 0) => new THREE.Matrix4().makeRotationY(yaw(q) + ry).setPosition(at(q, lat, y));
 /** 200mごとの束。lit: 光を受ける / glow: 自発光 / haze: 光のにじみ / mark: 路面の線 */
 export class Strip {
@@ -26,6 +26,6 @@ export class Strip {
 }
 /** その場所がどの道からも離れているか。y を渡すと、その高さより上にある道だけは無視しない */
 export function clear(x, z, rad, top = Infinity) {
-  for (let i = 0; i < T.n; i += 2) { const d = (T.x[i] - x) ** 2 + (T.z[i] - z) ** 2, w = rad + T.half[i] + T.edge[i]; if (d < w * w && top > T.y[i] - 5) return false; }
+  for (const [a, b] of T.paths) for (let i = a; i < b; i += 2) { const d = (T.x[i] - x) ** 2 + (T.z[i] - z) ** 2, w = rad + T.half[i] + T.edge[i]; if (d < w * w && top > T.y[i] - 5) return false; }
   return true;
 }

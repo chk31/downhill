@@ -50,14 +50,14 @@ export class Fx {
     const id = track.course.id, cyber = id === 'cyber', mesh = (b, mat = vmat) => { const m = new THREE.Mesh(b.geometry(), mat); m.castShadow = m.receiveShadow = true; m.visible = false; this.scene.add(m); return m; };
     this.cars = r.cars.map((c, i) => { const b = new Builder(); (cyber ? packet : id === 'soi' ? (c.small ? scooter : tuktuk) : car)(b, i); const m = mesh(b, cyber ? glowMat : vmat); m.scale.setScalar(1.05); return m; });
     this.cones = r.cones.map((c, i) => { const b = new Builder(); (cyber ? bug : id === 'soi' ? crate : cone)(b, i); const m = mesh(b, cyber ? glowMat : vmat); m.scale.setScalar(1.25); return m; });
-    this.petals.material.color.set(cyber ? '#7df6ff' : id === 'soi' ? '#ffb27a' : '#ffc4d4'); this.petals.material.emissive.set(cyber ? '#37b8d8' : id === 'soi' ? '#a8522a' : '#7a3a48'); this.base = cyber ? 0.7 : id === 'soi' ? 0.15 : 0.12;
+    this.petals.material.color.set(cyber ? '#7df6ff' : id === 'soi' ? '#ffb27a' : id === 'toge2' ? '#f08a3c' : '#ffc4d4'); this.petals.material.emissive.set(cyber ? '#37b8d8' : id === 'soi' ? '#a8522a' : id === 'toge2' ? '#8a3a1c' : '#7a3a48'); this.base = cyber ? 0.7 : id === 'soi' ? 0.15 : id === 'toge2' ? 0.6 : 0.12;
     this.smoke.material.color.set(cyber ? '#8ff4ff' : '#fff6ea'); this.markMat.color.set(cyber ? '#5ff6ff' : '#23242c'); this.markMat.opacity = cyber ? 0.75 : 0.38; this.reset();
   }
   reset() { this.mp.fill(0); this.mark.attributes.position.needsUpdate = true; this.last = null; this.puffs.forEach(p => p.l = 0); }
   update(r, pos, fwd, dt, P, still) {
     this.t += dt; const o = {};
     this.cars.forEach((m, i) => { const c = r.cars[i]; m.visible = !!(P.traffic && c?.on); if (!m.visible) return; toWorld(c.s, c.lat, o); m.position.set(o.x, o.y, o.z); m.rotation.order = 'YXZ'; m.rotation.set(Math.atan(o.f.grade) * Math.sign(c.v), o.h + (c.v < 0 ? Math.PI : 0), 0); });
-    this.cones.forEach((m, i) => { const c = r.cones[i]; m.visible = !!(P.obstacles && c && Math.abs(c.s - r.s) < 260); if (!m.visible) return; toWorld(c.s, c.lat, o); m.position.set(o.x, o.y, o.z); m.rotation.set(0, 0, 0);
+    this.cones.forEach((m, i) => { const c = r.cones[i]; m.visible = !!(P.obstacles && c && Math.abs(c.s - r.p) < 260); if (!m.visible) return; toWorld(c.s, c.lat, o); m.position.set(o.x, o.y, o.z); m.rotation.set(0, 0, 0);
       if (c.hit) { c.t = (c.t || 0) + dt; const q = c.t; if (q > 1.6) m.visible = false; m.position.x += fwd.x * q * 14; m.position.z += fwd.z * q * 14; m.position.y += 5 * q - 5 * q * q - o.f.grade * 14 * q; m.rotation.set(q * 9, 0, q * 7); } });
     // 煙と痕
     const sl = r.mode === 'ride' && Math.abs(r.beta) > 0.35 && r.v > 5 && r.air === 0, hd = r.dir - r.beta, fx = Math.sin(hd), fz = Math.cos(hd);

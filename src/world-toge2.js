@@ -1,0 +1,109 @@
+// 汐見峠ルート2: 紅葉の旧道。水平な石垣・茶畑・家を段々に置いて、坂の傾きを見せる
+import * as THREE from '../lib/three.module.min.js';
+import { track as T, START } from './track.js';
+import { Builder, vmat, reseed, rnd, rr, C, V, hash, makeTerrain, terrainMeshes, groundY, place, blob, flushInstances, banner, atmosphere, clouds, water, kinds, farHills } from './world.js';
+import { at, basis, yaw, Strip, clear } from './ribbon.js';
+
+const pick = (a, i, s) => a[(hash(i, s) * a.length) | 0], cs = a => a.map(C);
+const ASPH = cs(['#6a6868', '#625f61', '#706d6b', '#5d5b5e']), DIRT = cs(['#a07a55', '#94704e', '#ab8560']), STONE = cs(['#a39a8c', '#958c80', '#b0a798', '#8a8278']), GRASS = cs(['#a39a4c', '#8f9447', '#b3a050']), LEAF = cs(['#d9622f', '#e8983a', '#c9472c', '#edb84a']);
+
+/** 坂に関係なく水平な高さで点を取る */
+const level = (base, q, l, y) => { const p = at(q, l, 0); p.y = base + y; return p; };
+
+function wall(st, i, s, w, tall) {          // 石垣。3サンプル(6m)ごとに天端を水平にして段々に下げる
+  const e = i + 3, base = (T.y[i] + T.y[e]) / 2, H = tall + hash(i, s + 3) * 0.9, L = (q, l, y) => level(base, q, s * (w + l), y);
+  for (let q = i; q < e; q++) {
+    for (let k = 0; k < 5; k++) { const y0 = k ? -1 + (H + 1) * k / 5 : -3, y1 = -1 + (H + 1) * (k + 1) / 5; st.lit.quad(L(q, k * 0.07, y0), L(q + 1, k * 0.07, y0), L(q + 1, (k + 1) * 0.07, y1 - 0.05), L(q, (k + 1) * 0.07, y1 - 0.05), pick(STONE, q * 5 + k, s)); st.lit.quad(L(q, (k + 1) * 0.07 + 0.02, y1 - 0.05), L(q + 1, (k + 1) * 0.07 + 0.02, y1 - 0.05), L(q + 1, (k + 1) * 0.07 + 0.02, y1), L(q, (k + 1) * 0.07 + 0.02, y1), C('#635c57')); }
+    st.lit.quad(L(q, 0.3, H), L(q + 1, 0.3, H), L(q + 1, 1.1, H), L(q, 1.1, H), C('#c4bbab')); st.lit.quad(L(q, 1.1, H), L(q + 1, 1.1, H), L(q + 1, 9.5, H + 1.6), L(q, 9.5, H + 1.6), pick(GRASS, q, s));
+  }
+  for (const q of [i, e]) st.lit.quad(L(q, 0, -3), L(q, 6, -3), L(q, 6, H + 0.6), L(q, 0.35, H), C('#857c70'));
+  if (hash(i, s + 8) < 0.6) { const p = L(i + 1.5, 1.6, H); blob(st.lit, rr(0.5, 0.9), p.x, p.y, p.z, ['#d9622f', '#b9a54a', '#e8983a'], 0.7); }
+}
+
+function path(st, a, b, cut) {
+  const wood = C('#8a5f43'), rail = C('#efebe2'), post = '#d8d4ca';
+  for (let i = a; i < b - 1; i++) {
+    const w = T.half[i], e = T.edge[i], w2 = T.half[i + 1], j = i + 1, near = cut && Math.min(i - a, b - 2 - i) < 11, yo = near ? -0.05 : 0, z = T.zone[i], sp = near && T.sep[i], over = l => sp && Math.abs(l - sp[0]) < T.half[sp[1]] + T.edge[sp[1]] - 0.2;      // 本線と重なる部分は描かない
+    if (!cut) {
+      for (let k = 0; k < 4; k++) st.r(st.road, i, j, -w + w * k / 2, 0, -w + w * (k + 1) / 2, 0, pick(ASPH, (i >> 1) + k * 17, k));
+      for (const s of [-1, 1]) if (hash(i >> 3, s) < 0.72) st.r(st.mark, i, j, s * (w - 0.24), 0.02, s * (w - 0.12), 0.02, C('#ddd6c4'));     // かすれた外側線
+      if (hash(i, 51) < 0.12) st.r(st.mark, i, i + 0.8, -1, 0.015, 0.6, 0.015, C('#4f4d51'));
+      if (Math.abs(T.k[i]) > 0.02 && i % 4 === 0) for (const s of [-1, 1]) st.r(st.mark, i, i + 0.45, s * 0.6, 0.02, s * 1.7, 0.02, C('#e9e2d0'));
+    } else if (T.stair[i]) for (let k = 0; k < 2; k++) {
+      const q = i + k / 2, W = w + e + 0.1, by = at(q + 0.25, 0, 0).y, lo = at(q + 0.75, 0, 0).y - by, L = (u, l, y) => level(by, u, l, y);
+      st.road.quad(L(q, -W, 0), L(q + 0.5, -W, 0), L(q + 0.5, W, 0), L(q, W, 0), pick(STONE, i, k)); st.road.quad(L(q + 0.5, -W, 0), L(q + 0.5, W, 0), L(q + 0.5, W, lo), L(q + 0.5, -W, lo), C('#5d564f')); st.mark.quad(L(q + 0.43, -W, 0.012), L(q + 0.5, -W, 0.012), L(q + 0.5, W, 0.012), L(q + 0.43, W, 0.012), C('#e0d8c6'));
+    } else {
+      const pal = z === 'steps' ? STONE : DIRT; for (let k = 0; k < 3; k++) if (!over((w + e) * (2 * k + 1 - 3) / 3)) st.r(st.road, i, j, -w - e + (w + e) * 2 * k / 3, yo, -w - e + (w + e) * 2 * (k + 1) / 3, yo, pick(pal, i + k * 13, k));
+      if (z === 'trail') for (const l of [-0.45, 0.45]) if (!over(l)) st.r(st.mark, i, j, l - 0.13, yo + 0.015, l + 0.13, yo + 0.015, C('#7d5d40'));
+    }
+    if (hash(i, 61) < 0.5 && !near) { const l = (hash(i, 62) - 0.5) * 2 * w, q = i + hash(i, 63) * 0.8; st.r(st.mark, q, q + 0.09, l, yo + 0.025, l + 0.2, yo + 0.025, pick(LEAF, i, 4)); }
+    for (const s of [-1, 1]) {
+      const t = (s > 0 ? T.right : T.left)[i], E = s * (w + e);
+      if (!cut) st.r(st.road, i, j, s * w, 0, E, 0, pick(DIRT, i, s));
+      if (t === 'f' || t === 'g' || (cut && over(E))) continue;                      // 分かれ目の三角地は gore() で埋める
+      if (t === 'w') { if ((i - a) % 3 === 0) wall(st, i, s, w + e, 3); continue; }
+      const out = t === 'v' ? 0.5 : 2.6, dy = t === 'v' ? -0.25 : -0.4; st.r(st.lit, i, j, E, yo, E + s * out, dy, pick(GRASS, i, s)); st.r(st.lit, i, j, E + s * out, dy, E + s * (out + 2.2), -4.2, pick(STONE, i, s + 5));
+      if (t === 'v') { if (i % 5 === 0) st.lit.box(0.14, 0.75, 0.14, 0, 0.3, 0, i % 10 ? '#c9472c' : '#efe6d2', basis(i, s * (w + e * 0.7), 0)); }
+      else if (t === 'r' && cut) { if (i % 2 === 0) st.lit.box(0.16, 1, 0.16, 0, 0.4, 0, '#b8402c', basis(i, E, 0)); st.r(st.lit, i, j, E, 0.7, E, 0.84, C('#c9472c')); }
+      else if (t === 'r') { st.r(st.lit, i, j, E, 0.4, E - s * 0.06, 0.55, rail); st.r(st.lit, i, j, E - s * 0.06, 0.55, E, 0.7, C('#cbc7bd')); if (i % 2 === 0) st.lit.box(0.12, 1.3, 0.12, 0, 0.08, 0, post, basis(i, E + s * 0.08, 0)); }
+      else if (i % 5 === 0) { const p = at(i, E + s * 1.2, -0.3); if (hash(i, s) < 0.5) blob(st.lit, rr(0.3, 0.6), p.x, p.y + 0.15, p.z, ['#a39a8c', '#8a8278'], 0.7); else place('bush2', p.x, p.y, p.z, rr(0.5, 0.9)); }
+      if (Math.abs(T.k[i]) > 0.018 && i % 4 === 0 && Math.sign(T.k[i]) === -s && !cut) place(T.k[i] > 0 ? 'chevR' : 'chevL', ...at(i, E + s * 0.4, 0).toArray(), 1, T.h[i]);
+    }
+    if (i % 100 === 99) st.close();
+  }
+  st.close(); void wood;
+}
+function gore(root) {                        // 本線と近道のあいだの三角地
+  const b = new Builder();
+  for (const c of T.cuts) for (const [lo, hi, d] of [[c.F, c.F + 30, 1], [c.M - 30, c.M, 1]]) for (let i = lo; i < hi; i += d) {
+    const p = T.sep[i], q = T.sep[i + 1]; if (!p || !q || Math.abs(q[1] - p[1]) > 4) continue; const l = Math.abs(p[0]), W = T.half[i] + T.edge[i], w = c.half + c.edge; if (l < W + w - 0.3 || l > W + w + 9) continue;
+    const s = Math.sign(p[0]), s2 = Math.sign(q[0]) || s; b.quad(at(i, s * W, -0.03), at(i + 1, s * W, -0.03), at(q[1], -s2 * w, -0.08), at(p[1], -s * w, -0.08), pick(GRASS, i, 3));
+  }
+  const m = new THREE.Mesh(b.geometry(), vmat); m.receiveShadow = true; root.add(m);
+}
+function board(root, m, w, h, lines, bg, fg) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w); const x = c.getContext('2d'), n = lines.length; x.fillStyle = bg; x.fillRect(0, 0, 512, c.height); x.strokeStyle = fg; x.lineWidth = 12; x.strokeRect(12, 12, 488, c.height - 24); x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle';
+  lines.forEach((t, k) => { let s = c.height / n * 0.68; do x.font = `900 ${s}px "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans CJK JP", sans-serif`; while (x.measureText(t).width > 440 && (s -= 4) > 20); x.fillText(t, 256, c.height * (k + 0.53) / n); });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide, emissive: '#fff', emissiveMap: t, emissiveIntensity: 0.25 })); p.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI)); p.applyMatrix4(m); root.add(p);
+}
+function signs(root) {
+  const b = new Builder();
+  for (const c of T.cuts) {                  // 分かれ目の中央に立つ道しるべ
+    const i = c.decide / 2 + 7, p = T.sep[i]; if (!p) continue; const l = Math.sign(p[0]) * (Math.abs(p[0]) + T.half[i] - c.half) / 2, m = basis(i, l, 0), up = basis(i, l, 2.3), k = c.kind === 'steps' ? '石段' : 'けもの道';
+    m.makeRotationY(T.h[c.F]).setPosition(at(i, l, 0)); up.makeRotationY(T.h[c.F]).setPosition(at(i, l, 2.4)); for (const x of [-0.8, 0.8]) b.box(0.14, 3.4, 0.14, x, 1.3, 0.06, '#6f4e3c', m); board(root, up, 2.3, 1.35, ['近道 ' + k, '危険'], '#c9472c', '#fff3dc');
+    // 手前の予告
+    const r = c.F - 16, s = -c.side; const E = s * (T.half[r] + T.edge[r] + 0.7); b.box(0.1, 3, 0.1, 0, 1, 0.05, '#8d8a86', basis(r, E, 0)); board(root, basis(r, E, 2.2), 1.5, 1.1, ['この先', '近道'], '#f2b53a', '#2c2626');
+  }
+  for (const [i, t] of [[52, '急坂 23%'], [306, '急坂 25%'], [372, '急坂 25%'], [735, '急坂 25%'], [1175, '急坂 25%']]) { const s = T.right[i] === 'w' ? 1 : -1, E = s * (T.half[i] + T.edge[i] + 0.15); b.box(0.1, 2.6, 0.1, 0, 1, 0.05, '#8d8a86', basis(i, E, 0)); board(root, basis(i, E, 2), 1.5, 0.75, [t], '#f2b53a', '#2c2626'); }
+  const m = new THREE.Mesh(b.geometry(), vmat); m.castShadow = true; root.add(m);
+}
+function torii(st) {
+  const c = T.cuts.find(c => c.kind === 'steps'); if (!c) return;
+  const free = i => !T.sep[i] || Math.abs(T.sep[i][0]) > c.half + c.edge + 5.2; let A = c.a + 12, B = c.b - 12; while (!free(A)) A++; while (!free(B)) B--;      // 本線の路面には立てない
+  for (let i = A; i <= B; i += 2) { const w = c.half + c.edge + 0.25, m = basis(i, 0, 0); for (const x of [-w, w]) { st.lit.box(0.26, 4.4, 0.26, x, 1.4, 0, '#d8472c', m); st.lit.box(0.32, 0.5, 0.32, x, -0.1, 0, '#2f2a2e', m); } st.lit.box(w * 2 + 0.9, 0.24, 0.28, 0, 3.1, 0, '#d8472c', m); st.lit.box(w * 2 + 1.5, 0.28, 0.36, 0, 3.72, 0, '#d8472c', m); st.lit.box(w * 2 + 1.7, 0.12, 0.42, 0, 3.9, 0, '#2f2a2e', m); }
+  for (const i of [A - 1, B + 1]) for (const x of [-1, 1]) { const m = basis(i, x * (c.half + c.edge + 0.9), -0.2); st.lit.box(0.6, 0.3, 0.6, 0, 0.15, 0, '#a39a8c', m); st.lit.box(0.25, 1, 0.25, 0, 0.8, 0, '#b0a798', m); st.glow.box(0.36, 0.34, 0.36, 0, 1.45, 0, '#ffd98a', m); st.lit.box(0.75, 0.18, 0.75, 0, 1.72, 0, '#8a8278', m); }
+  st.close();
+}
+function scenery(st) {
+  const seen = new Set();
+  for (const [a, b] of T.paths) for (let i = a; i < b; i++) for (const s of [-1, 1]) for (let n = 0; n < 2; n++) {
+    const z = T.zone[i], dens = z === 'tea' ? 0.25 : z === 'ridge' ? 0.45 : z === 'town' ? 0.3 : 0.62; if (rnd() > dens) continue;
+    const off = T.half[i] + T.edge[i] + 3.4 + rnd() ** 2 * 85, p = at(i, s * off, 0); if (!clear(p.x, p.z, 3.1)) continue; const key = Math.round(p.x / 3.6) + ',' + Math.round(p.z / 3.6); if (seen.has(key)) continue; seen.add(key);
+    if (z === 'ridge' && s > 0 && off < 40 && rnd() < 0.7) continue;                 // 尾根では海を見せる
+    const y = groundY(p.x, p.z); if (y < 3) continue; const r = rnd(), k = z === 'cedar' || z === 'steps' ? (r < 0.62 ? 'cedar' : r < 0.85 ? 'cedar2' : 'maple') : r < 0.42 ? 'maple' : r < 0.66 ? 'amber' : r < 0.82 ? 'ginkgo' : 'cedar', q = rr(0.75, 1.3); place(k, p.x, y - 0.2, p.z, q, undefined, q * rr(0.9, 1.3));
+  }
+  // 茶畑の段々: 水平な畝を斜面に置く
+  for (let i = 0; i < T.n - 8; i += 6) if (T.zone[i] === 'tea') for (const s of [-1, 1]) { if ((s > 0 ? T.right : T.left)[i] === 'w') continue; for (let k = 0; k < 7; k++) { const p = at(i + 3, s * (T.half[i] + 7 + k * 3.1), 0); if (!clear(p.x, p.z, 3.4)) break; const y = groundY(p.x, p.z) + 0.2, m = new THREE.Matrix4().makeRotationY(T.h[i + 3]).setPosition(p.x, y, p.z); st.lit.box(2.7, 2.6, 11, 0, -1.1, 0, '#a39a8c', m); st.lit.box(1.7, 0.75, 10.4, 0, 0.5, 0, ['#5f8f45', '#6c9c4b', '#557f40'][k % 3], m); } }
+  // 家と茶屋
+  for (let i = 10; i < T.n - 60; i++) { const z = T.zone[i]; if (z === 'town' ? i % 8 : z === 'tea' ? i % 26 : 1) continue; for (const s of [-1, 1]) { const p = at(i, s * (z === 'town' ? rr(11, 14) : 15), 0); if (!clear(p.x, p.z, 6.2)) continue; const y = Math.max(groundY(p.x, p.z), z === 'town' ? T.y[i] - 2.5 : -99); if (y > 1) place('house' + ((rnd() * 4) | 0), p.x, y + 0.6, p.z, 0.95, T.h[i] + Math.PI / 2 * s); } }
+  st.close();
+}
+export function buildToge2(root) {
+  reseed(52); makeTerrain({ sea: true, hill: 120, rough: 1.1, narrow: true }); terrainMeshes(root, { grass: ['#a39a4c', '#b08f48', '#8f9447', '#bba355'], forest: ['#b5683a', '#8a7f42', '#c4803c'] });
+  const st = new Strip(root); T.paths.forEach(([a, b], k) => path(st, a, b, k > 0)); gore(root); torii(st); scenery(st); signs(root);
+  const K = kinds(), mk = f => { const b = new Builder(); f(b); return b.geometry(); }, tree = (cols, cols2) => mk(b => { b.geo(new THREE.CylinderGeometry(0.17, 0.3, 3, 5), new THREE.Matrix4().makeTranslation(0, 1.1, 0), C('#5d4640')); blob(b, 2, 0, 4, 0, cols, 0.8); blob(b, 1.4, 1.3, 4.7, 0.4, cols2, 0.75); blob(b, 1.2, -1.2, 3.6, -0.6, cols, 0.75); });
+  K.maple = tree(['#d2492b', '#e05f33', '#bb3c28'], ['#e8743a', '#d9542e']); K.amber = tree(['#e8983a', '#dd8130', '#f0aa48'], ['#f2b850', '#e8983a']); K.ginkgo = tree(['#f0c440', '#e6b534', '#f6d25c'], ['#f6d25c', '#ecc03c']); K.bush2 = mk(b => blob(b, 0.8, 0, 0.35, 0, ['#c9713a', '#a99545', '#b8582f'], 0.7));
+  K.chevR = K.chev.clone().applyMatrix4(new THREE.Matrix4().makeScale(0.75, 0.75, 0.75)); K.chevL = K.chev.clone().applyMatrix4(new THREE.Matrix4().makeScale(-0.75, 0.75, 0.75)); flushInstances(root, K);
+  banner(root, START + 6, T.course.start, '#9a3324'); banner(root, T.finish, T.course.goal, '#1f6f78'); farHills(root, ['#b59a92', '#a88f92', '#c0a598']); clouds(root, ['#fff0dc', '#fbdcc4', '#f0c8b8']); water(root, ['#4a8f9c', '#5499a2', '#438593', '#66a5a8']);
+  return atmosphere(root, { low: '#ffdca0', mid: '#f2c6a0', high: '#6f9fc0', glow: '#ffb050', sunDir: [-0.4, 0.26, 0.7], hemi: ['#ffeeda', '#b08a68', 2.1], sun: ['#ffd49a', 2.7], light: [-0.5, 0.68, 0.32], fog: ['#efd2b0', 110, 1900] });
+}

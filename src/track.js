@@ -18,6 +18,55 @@ const blur = (a, r) => {        // 移動平均2回。クロソイド風に曲�
   return a;
 };
 
+// ---- 分岐。近道は本線と同じ配列の後ろに置く。番号の並びが違うだけで、物理も描画も同じ関数で扱える
+const PAD = 200;
+function addCuts(T, A, SEG) {
+  T.open = T.course.open ?? OPEN; T.cuts = []; T.paths = [[0, T.n]]; T.jumps = [...(T.course.jumps || [])]; T.sep = {};
+  const starts = [0]; SEG.forEach(g => starts.push(starts.at(-1) + g[0]));
+  for (const c of T.course.cuts || []) {
+    const F = Math.round((starts[c.rows[0]] - 10) / DS), M = Math.round((starts[c.rows[1] + 1] + 10) / DS), D = (M - F) * DS;
+    const p0 = [A.x[F], A.z[F]], p1 = [A.x[M], A.z[M]], L0 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), m = L0 * 1.0, h0 = A.h[F], h1 = A.h[M], N = 400, P = [];
+    for (let j = 0; j <= N; j++) {                     // 両端の向きに接する曲線 + うねり
+      const t = j / N, a = 2 * t ** 3 - 3 * t * t + 1, b = t ** 3 - 2 * t * t + t, d = 3 * t * t - 2 * t ** 3, e = t ** 3 - t * t, w = c.sway * Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t) ** 2, mh = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]);
+      P.push([a * p0[0] + b * m * Math.sin(h0) + d * p1[0] + e * m * Math.sin(h1) - Math.cos(mh) * w, a * p0[1] + b * m * Math.cos(h0) + d * p1[1] + e * m * Math.cos(h1) + Math.sin(mh) * w]);
+    }
+    let len = 0; const acc = [0]; for (let j = 1; j <= N; j++) acc.push(len += Math.hypot(P[j][0] - P[j - 1][0], P[j][1] - P[j - 1][1]));
+    const nb = Math.round(len / DS), base = A.x.length + PAD, q = {}; for (const key in A) q[key] = new Float64Array(nb + 1);
+    for (let i = 0, j = 0; i <= nb; i++) { const s = len * i / nb; while (j < N - 1 && acc[j + 1] < s) j++; const f = (s - acc[j]) / (acc[j + 1] - acc[j]); q.x[i] = P[j][0] + (P[j + 1][0] - P[j][0]) * f; q.z[i] = P[j][1] + (P[j + 1][1] - P[j][1]) * f; q.half[i] = c.half; q.edge[i] = c.edge; const u = i / nb; q.stair[i] = c.stair && u >= c.stair[0] && u < c.stair[1] ? 1 : 0; }
+    q.h[0] = h0; for (let i = 1; i <= nb; i++) { const a = Math.max(0, i - 1), b = Math.min(nb, i + 1); let g = Math.atan2(q.x[b] - q.x[a], q.z[b] - q.z[a]); while (g - q.h[i - 1] > Math.PI) g -= 2 * Math.PI; while (g - q.h[i - 1] < -Math.PI) g += 2 * Math.PI; q.h[i] = g; }
+    q.h[nb] = h1; for (let i = 1; i < nb; i++) q.k[i] = -(q.h[i + 1] - q.h[i - 1]) / (2 * DS); blur(q.k, 1);
+    // 高さ: 入口と出口の近くは本線と同じ勾配、残りの落差を中央で一気に下る
+    const W = 11, js = c.jumps.map(([u, h]) => [Math.round(u * nb), h]); const gs = i => i < W ? A.grade[F + i] : i > nb - W ? A.grade[M - (nb - i)] : null, bump = i => { const t = (i - W) / (nb - 2 * W); return t <= 0 || t >= 1 ? 0 : Math.min(1, Math.min(t, 1 - t) * 8); }; let known = 0, sum = 0; const g0 = A.grade[F + W], g1 = A.grade[M - W];
+    for (let i = 1; i <= nb; i++) { const g = gs(i) ?? g0 + (g1 - g0) * (i - W) / (nb - 2 * W); q.grade[i] = g; known += g * DS; sum += bump(i) * DS; }
+    const X = (A.y[F] - A.y[M] - known - js.reduce((a, j) => a + j[1], 0)) / sum; q.grade[0] = A.grade[F]; for (let i = 1; i <= nb; i++) q.grade[i] += bump(i) * X;
+    for (const [j] of js) for (let i = Math.max(1, j - 3); i <= j; i++) { const cut = q.grade[i] * 0.65, to = Math.min(nb - W, i + 6); q.grade[i] -= cut; q.grade[to] += cut; }      // 踏み切りは平らに
+    q.y[0] = A.y[F]; for (let i = 1; i <= nb; i++) { q.y[i] = q.y[i - 1] - q.grade[i] * DS; for (const [j, h] of js) if (i === j + 1) q.y[i] -= h; }
+    for (const key in A) { const a = new A[key].constructor(base + nb + 1); a.set(A[key]); a.set(q[key], base); A[key] = a; }
+    T.paths.push([base, base + nb + 1]); for (const [j, h] of js) T.jumps.push([(base + j) * DS, h]);
+    const cut = { ...c, a: base, b: base + nb, F, M, side: 0, decide: 0, max: Math.max(...q.grade) };
+    for (let i = base; i <= base + nb; i++) { T.left[i] = c.left; T.right[i] = c.right; T.zone[i] = c.kind; }
+    // 本線の各点から見た近道の横位置。分かれ目の前後は壁をなくす
+    const see = (i, from, to, ref) => { let bd = 1e18, l = 0; for (let j = from; j <= to; j++) { const d = (A.x[j] - A.x[i]) ** 2 + (A.z[j] - A.z[i]) ** 2; if (d < bd) { bd = d; l = -(A.x[j] - A.x[i]) * Math.cos(A.h[i]) + (A.z[j] - A.z[i]) * Math.sin(A.h[i]); T.sep[i] = [l, j]; } } return T.sep[i][0]; };
+    const set = (i, l, t) => { (l > 0 ? T.right : T.left)[i] = t; }, near = c.half + A.half[F];
+    for (let i = F, open = 1; i < F + 40; i++) { const l = see(i, base, base + nb), d = Math.abs(l); if (d > 0.3 && !cut.side) cut.side = Math.sign(l); if (open && d > near + 0.6) { open = 0; cut.decide = i * DS; } if (open) set(i, cut.side || 1, 'f'); else if (d < near + 5) set(i, l, 'g'); else break; }
+    for (let i = F - 1; i <= F + 6; i++) if (cut.side) { set(i, cut.side, 'f'); if (T.sep[i] === undefined) T.sep[i] = [0, base]; }
+    for (let i = M; i > M - 40; i--) { const l = see(i, base, base + nb), d = Math.abs(l); if (d < near + 5) set(i, d < 0.3 ? cut.side : l, 'g'); else break; }
+    for (let i = base; i < base + 40; i++) { const l = see(i, F, F + 60); if (Math.abs(l) < near + 5) set(i, Math.abs(l) < 0.3 ? -cut.side : l, 'g'); else break; }
+    for (let i = base + nb; i > base + nb - 40; i--) { const l = see(i, M - 60, M), d = Math.abs(l); if (d < near + 0.6) set(i, d < 0.3 ? -cut.side : l, 'f'); else if (d < near + 5) set(i, l, 'g'); else break; }
+    T.cuts.push(cut);
+  }
+  Object.assign(T, A);
+}
+/** 近道の番号の範囲外を、前後の本線の位置に読み替える */
+export function norm(s) {
+  const t = track; if (s <= t.len || !t.cuts.length) return Math.max(0, Math.min(t.len, s));
+  for (const c of t.cuts) { if (s < c.a * DS - PAD * DS * 0.5 || s > c.b * DS + PAD * DS * 0.5) continue; if (s < c.a * DS) return c.F * DS - (c.a * DS - s); if (s >= c.b * DS) return c.M * DS + (s - c.b * DS); return s; }
+  return t.len;
+}
+export const cutAt = i => i < track.n ? null : track.cuts.find(c => i >= c.a && i <= c.b);
+/** 近道にいるときも、本線に換算した進み具合を返す */
+export function progress(s) { const c = cutAt(s / DS | 0); return c ? (c.F + (c.M - c.F) * (s / DS - c.a) / (c.b - c.a)) * DS : s; }
+
 function build(course) {
   const SEG = course.seg;
   const len = SEG.reduce((a, s) => a + s[0], 0), n = Math.floor(len / DS) + 1;
@@ -41,7 +90,8 @@ function build(course) {
   for (const [s, h] of course.jumps || []) for (let i = s / DS + 1; i < n; i++) y[i] -= h;      // 段差。grade には含めない
   const lift = 5 - y[n - 1]; for (let i = 0; i < n; i++) y[i] += lift;
   const bank = k.map(v => Math.max(-course.bank, Math.min(course.bank, v * (course.bank > 0.1 ? 20 : 3))));
-  return Object.assign(T, { x, y, z, h, k, grade, bank, half, edge, stair });
+  addCuts(T, { x, y, z, h, k, grade, bank, half, edge, stair }, SEG);
+  return T;
 }
 /** 現在のコース。setCourse で中身だけ差し替わる */
 export const track = build(COURSES[0]);
@@ -50,7 +100,7 @@ export function setCourse(id) { const c = COURSES.find(c => c.id === id) || COUR
 const lerp = (a, i, f) => a[i] + (a[i + 1] - a[i]) * f;
 /** 距離 s の中心線フレーム */
 export function frame(s, o = {}) {
-  const t = track, q = Math.max(0, Math.min(t.n - 1.001, s / DS)), i = q | 0, f = q - i;
+  const t = track, n = norm(s) / DS, q = n < t.n ? Math.min(t.n - 1.001, n) : n, i = q | 0, f = q - i;
   o.i = i; o.s = q * DS;
   for (const a of ['x', 'y', 'z', 'h', 'k', 'grade', 'bank', 'half', 'edge']) o[a] = lerp(t[a], i, f);
   return o;
@@ -58,7 +108,8 @@ export function frame(s, o = {}) {
 /** ワールド座標 → s, lat。hint 付近だけ探すので、隣のヘアピンへ飛ばない */
 export function locate(x, z, hint, o = {}) {
   const t = track; let best = Infinity, bi = hint | 0;
-  for (let i = Math.max(0, (hint | 0) - 15), e = Math.min(t.n - 1, (hint | 0) + 15); i <= e; i++) {
+  const c = cutAt(hint | 0), lo = c ? c.a : 0, hi = c ? c.b : t.n - 1;
+  for (let i = Math.max(lo, (hint | 0) - 15), e = Math.min(hi, (hint | 0) + 15); i <= e; i++) {
     const d = (x - t.x[i]) ** 2 + (z - t.z[i]) ** 2; if (d < best) { best = d; bi = i; }
   }
   const h = t.h[bi], dx = x - t.x[bi], dz = z - t.z[bi], along = dx * Math.sin(h) + dz * Math.cos(h);
@@ -68,13 +119,13 @@ export function locate(x, z, hint, o = {}) {
 }
 /** 路肩の断面。車道端から外側への落ち込み */
 export function drop(f, lat) {
-  const e = Math.abs(lat) - f.half;
-  return e <= f.edge ? 0 : e <= OPEN ? -0.16 * (e - f.edge) : -0.16 * (OPEN - f.edge) - 0.6 * (e - OPEN);
+  const e = Math.abs(lat) - f.half, t = sideType(f.i, lat < 0 ? -1 : 1); if (t === 'f' || t === 'g') return 0;
+  return e <= f.edge ? 0 : e <= track.open ? -0.16 * (e - f.edge) : -0.16 * (track.open - f.edge) - 0.6 * (e - track.open);
 }
 export const surfaceY = (f, lat) => f.y - lat * f.bank + drop(f, lat);
 export const sideType = (i, side) => (side > 0 ? track.right : track.left)[i];
 /** その側で走れる最大の |lat| */
-export const limit = (i, side) => { const t = sideType(i, side); return track.half[i] + (t === 'o' ? OPEN : t === 'v' ? 0.25 : track.edge[i] - 0.35); };
+export const limit = (i, side) => { const t = sideType(i, side); if (t === 'f') { const o = track.sep[i]; return o ? Math.max(track.half[i] + track.edge[i], Math.abs(o[0]) + track.half[o[1]] + track.edge[o[1]]) : 99; } return track.half[i] + (t === 'o' ? track.open : t === 'v' ? 0.25 : track.edge[i] - 0.35); };
 
 export function toWorld(s, lat, o = {}) {
   const f = frame(s); o.x = f.x - Math.cos(f.h) * lat; o.z = f.z + Math.sin(f.h) * lat; o.y = surfaceY(f, lat); o.h = f.h; o.f = f;
