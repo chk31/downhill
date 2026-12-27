@@ -13,7 +13,7 @@ export function updateAudio(r, P, on) {
   if (!ctx) return; const ride = r.mode === 'ride' ? 1 : 0.2, s = Math.min(1.3, r.v / 32);
   to(out.gain, on ? P.volume : 0, 0.12); to(wind.g.gain, s * s * 0.5 * (1 - r.tuck * 0.25)); to(wind.b.frequency, 260 + s * 900 + Math.sin(ctx.currentTime * 1.7) * 60 * s);
   to(roll.g.gain, Math.min(1, r.v / 12) * 0.55 * ride * (r.air > 0 ? 0 : 1)); to(roll.b.frequency, 90 + s * 260 + (r.off ? 250 : 0));
-  const b = Math.max(Math.abs(Math.sin(r.beta)), Math.max(0, r.hold - 0.4) * 0.6 * (r.air > 0 ? 0 : 1)); to(slide.g.gain, r.v > 3 ? b * 0.5 * ride * Math.min(1, r.v / 14) : 0, 0.03); to(slide.b.frequency, 700 + r.v * 38 + b * 300);
+  const b = Math.abs(Math.sin(r.beta)); to(slide.g.gain, r.v > 3 ? b * 0.5 * ride * Math.min(1, r.v / 14) : 0, 0.03); to(slide.b.frequency, 700 + r.v * 38 + b * 300);
 }
 function blip(freq, to_, dur, vol, type = 'sine') { if (!ctx) return; const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime; o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(to_, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(out); o.start(t); o.stop(t + dur); }
 export const sfx = {

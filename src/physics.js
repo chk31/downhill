@@ -62,7 +62,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
 
   // ---- スライド ----
   const v = Math.max(r.v, 0.1), maxB = P.slideAngle * Math.PI / 180;
-  // 傾け続けると hold がたまり、1で意図せず滑り出す。戻すと回復。自分でスライドを押せば制御できるスライドになる
+  // 傾け続けると hold がたまり、1でスライドに移る。戻すと回復し、スライドも終わる
   if (r.slip && (inp.slide || steer * r.slideDir < 0.3 || r.v < P.slideMin)) { r.slip = false; r.hold = 0.3; }
   const press = Math.max(0, Math.abs(steer) - 0.35) / 0.65;
   if (press > 0 && Math.sign(steer) !== r.holdDir) { r.holdDir = Math.sign(steer); r.hold *= 0.4; }      // 切り返せばほぼ仕切り直し
@@ -70,7 +70,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
   else if (press > 0 && steer * r.lean > 0 && r.v > P.slipMin && P.slipTime < 5) r.hold = Math.min(1, r.hold + press * dt / P.slipTime);
   else r.hold = Math.max(0, r.hold - dt * P.slipRecover / P.slipTime);
   if (r.hold >= 1 && !r.slip && !r.sliding && !inp.slide) {
-    r.slip = r.sliding = true; r.slideDir = Math.sign(steer); r.wobble = Math.min(0.8, r.wobble + P.slipWobble); r.flow *= 0.5; emit('slip');
+    r.slip = r.sliding = true; r.slideDir = Math.sign(steer); r.wobble = Math.min(0.8, r.wobble + P.slipWobble); emit('slip');
   }
   if (inp.slide && !r.sliding && r.v > P.slideMin) {
     r.sliding = true; r.slideDir = Math.abs(steer) > 0.15 ? Math.sign(steer) : Math.abs(r.lean) > 0.1 ? Math.sign(r.lean) : P.noAssist ? r.slideDir : f.k < 0 ? -1 : 1;
@@ -123,7 +123,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
   // ---- ふらつき ----
   const over = Math.max(0, r.v - P.wobbleStart) / 10;
   r.wobble += dt * (P.wobbleGain * over * (1 - r.tuck) * (0.4 + Math.abs(r.lean)) + (r.off ? P.offroadWobble * r.v : 0) - P.wobbleDecay * (r.off ? 0 : 1 + r.brake + Math.abs(sb)) * (r.tuck > 0.5 || over === 0 || r.sliding ? 1 : 0.15));
-  if (r.slip) r.wobble += dt * (P.slipGrow + P.wobbleDecay * (1 + r.brake + Math.abs(sb)));      // 滑っている間は収まらない
+  if (r.slip && P.slipGrow > 0) r.wobble += dt * (P.slipGrow + P.wobbleDecay * (1 + r.brake + Math.abs(sb)));
   r.wobble = clamp(r.wobble, 0, 1);
   if (r.wobble >= 1) return crash(r, P, emit, r.slip ? '傾けすぎて転倒' : r.off ? '路肩でバランスを崩した' : 'スピードウォブル');
 
