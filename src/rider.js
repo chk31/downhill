@@ -43,8 +43,9 @@ export class Rider {
     const pushing = r.push * (1 - sl), tk = r.tuck * (1 - sl) * (1 - pushing), T = { toe: r.beta > 0 ? sl : 0, heel: r.beta < 0 ? sl : 0, tuck: tk, push: pushing }; T.stand = Math.max(0, 1 - sl - tk - pushing);
     for (const k in w) w[k] += (T[k] - w[k]) * e;
     const J = this.J; for (const n of NAMES) { J[n].set(0, 0, 0); for (const k in w) { const p = POSE[k][n]; J[n].x += p[0] * w[k]; J[n].y += p[1] * w[k]; J[n].z += p[2] * w[k]; } }
-    const crouch = 0.13 * Math.abs(r.lean) * w.stand + r.wobble * 0.1, sh = r.wobble * 0.09, bob = Math.sin(t * 31) * 0.006 * Math.min(1, r.v / 25);
+    const fly = Math.min(1, r.air * 3), crouch = 0.16 * fly + 0.34 * r.land + (r.stair ? 0.08 : 0) + 0.13 * Math.abs(r.lean) * w.stand + r.wobble * 0.1, sh = r.wobble * 0.09, bob = Math.sin(t * 31) * 0.006 * Math.min(1, r.v / 25);
     for (const n of ['hip', 'chest', 'head']) { J[n].y += bob - crouch; J[n].x += Math.sin(t * 19) * sh * (n === 'hip' ? 0.4 : 1); }
+    for (const n of ['hf', 'hb']) { J[n].y += 0.32 * fly * (1 - w.tuck); J[n].z *= 1 + 0.35 * fly * (1 - w.tuck); }
     J.hf.y += Math.sin(t * 17) * sh * 2 + 0.25 * w.stand * Math.abs(r.lean); J.hb.y += Math.cos(t * 15) * sh * 2 + 0.2 * w.stand * Math.abs(r.lean);
     const F = V(0, 0.125, 0.25), B = V(0, 0.125, -0.26), ph = t * 7;
     if (w.push > 0.02) { F.z -= 0.05 * w.push; B.lerp(V(-0.26, Math.max(0.02, Math.sin(ph) * 0.3 + 0.1), 0.05 + Math.cos(ph) * 0.5), Math.min(1, w.push * 1.3)); }

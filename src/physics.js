@@ -1,5 +1,5 @@
 // 走りの本体。描画に依存しないので node でも回せる (tools/simulate.mjs)
-import { track, frame, locate, limit, sideType, START } from './track.js';
+import { track, frame, locate, limit, sideType, surfaceY, START } from './track.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const ease = (r, dt) => 1 - Math.exp(-r * dt);
 const G = 9.81;
@@ -20,6 +20,7 @@ export function newRun(s = START, v = 5) {
   return {
     x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s, lat, idx: f.i, f,
     lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
+    air: 0, y: 0, vy: 0, airT: 0, land: 0, stair: false,
     mode: 'ride', bail: 0, safe: 0, off: false, time: 0, misses: 0, top: 0, near: 0, dist: 0, splits: [], started: false, done: false,
     cars: C.cars.map(c => ({ trig: c[0], ahead: c[1], v: c[2], on: false, gone: false, s: 0, lat: 0, side: c[2] > 0 ? -1 : 1, passed: false, small: frame(c[0] + c[1]).half < 4 })),
     cones: C.cones.flatMap(([cs, a, b, n]) => Array.from({ length: n }, (_, i) => ({ s: cs + i * 2.2, lat: (a + (b - a) * i / (n - 1)) * frame(cs + i * 2.2).half / 4.6, hit: false, passed: false }))),
@@ -29,18 +30,18 @@ export function newRun(s = START, v = 5) {
 export function place(r, s, v) {
   const f = frame(s), lat = -0.26 * f.half;
   Object.assign(r, { x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s: f.s, lat, idx: f.i, f, lean: 0, beta: 0,
-    sliding: false, wobble: 0, mode: 'ride', bail: 0, fall: false, safe: 1.5 });
+    sliding: false, wobble: 0, mode: 'ride', bail: 0, fall: false, air: 0, land: 0, safe: 1.5 });
 }
 
 /** 1ステップ進める。inp: {steer:-1..1, tuck, brake:0..1, slide:bool}  emit(name, value) */
 export function step(r, inp, P, dt, emit = () => {}) {
   const f = r.f;
   if (r.started && !r.done) r.time += dt;
-  r.safe = Math.max(0, r.safe - dt);
+  r.safe = Math.max(0, r.safe - dt); r.land = Math.max(0, r.land - dt * 3);
   traffic(r, P, dt, emit);
 
   if (r.mode === 'bail') {
-    r.bail += dt; r.v *= Math.exp(-2.6 * dt); r.tuck = r.brake = r.push = 0; r.latAcc = 0;
+    r.bail += dt; r.air = Math.max(0, r.air - 7 * dt); r.v *= Math.exp(-2.6 * dt); r.tuck = r.brake = r.push = 0; r.latAcc = 0;
     move(r, dt); const lim = limit(r.idx, r.lat); if (!r.fall && Math.abs(r.lat) > lim) shift(r, clamp(r.lat, -lim, lim));
     if (r.bail >= P.bailTime) {
       for (const c of r.cars) if (c.on && Math.abs(c.s - r.s) < 70) { c.on = false; c.gone = true; }
@@ -77,7 +78,8 @@ export function step(r, inp, P, dt, emit = () => {}) {
   const sb = Math.sin(r.beta);
 
   // ---- 旋回 ----
-  const gripA = gripAt(f, P) * (1 - r.tuck * (1 - P.tuckGrip)) * (r.sliding ? 0.5 : 1);
+  const flying = r.air > 0; r.stair = !flying && !!track.stair[r.idx];
+  const gripA = gripAt(f, P) * (r.stair ? P.stairGrip : 1) * (1 - r.tuck * (1 - P.tuckGrip)) * (r.sliding ? 0.5 : 1);
   const rel = -(r.dir - f.h);                 // 道に対する向き（右+）
   const carve = r.lean * Math.min(P.turnRate * Math.min(1, v / 3), gripA / v);
   const guide = P.assist * f.k * r.v * Math.max(0, Math.cos(rel));
@@ -90,18 +92,22 @@ export function step(r, inp, P, dt, emit = () => {}) {
     const mix = P.slideAssist * Math.min(1, Math.abs(sb) / 0.5);  // 板が横を向くにつれて補助へ移る
     turn = manual + (auto - manual) * mix;
   } else turn = carve + cap * Math.sign(sb) * (1 - P.slideAssist) + guide;
+  if (flying) turn = turn * P.airControl + f.k * r.v * (1 - P.airControl);      // 空中では道なりに流れる
   r.dir -= turn * dt; r.latAcc = turn * r.v;
 
   // ---- 加減速 ----
   const drag = (P.dragStand + (P.dragTuck - P.dragStand) * r.tuck) * (1 - r.flow * P.flowCut);
-  let a = G * f.grade * Math.cos(rel) * P.slopeMul - P.rolling - drag * r.v * r.v;
+  let a = G * f.grade * Math.cos(rel) * P.slopeMul * (track.course.pull || 1) - P.rolling - drag * r.v * r.v;
   a -= P.slideFriction * Math.abs(sb) + P.carveScrub * Math.abs(r.lean) * gripA + P.brake * r.brake;
-  if (pushing) a += P.pushAccel;
-  r.off = Math.abs(r.lat) > f.half + 0.35;
+  if (r.stair) a -= P.stairDrag;
+  if (flying) a = -drag * r.v * r.v;
+  if (pushing && !flying) a += P.pushAccel;
+  r.off = !flying && Math.abs(r.lat) > f.half + 0.35;
   if (r.off) a -= P.offroadDrag * Math.min(1, r.v / 8);
   r.acc = a; r.v = Math.max(0, r.v + a * dt); r.top = Math.max(r.top, r.v);
 
-  move(r, dt);
+  const s0 = r.s, g0 = f.grade; move(r, dt); jump(r, P, dt, s0, g0, emit);
+  if (r.stair && r.wobble < 0.8) r.wobble = Math.min(0.8, r.wobble + dt * P.stairWobble * (r.v / 20) * (0.6 + Math.abs(r.lean)));
 
   // ---- ふらつき ----
   const over = Math.max(0, r.v - P.wobbleStart) / 10;
@@ -130,6 +136,18 @@ export function step(r, inp, P, dt, emit = () => {}) {
   if (!r.done && r.s >= track.finish) { r.done = true; emit('finish'); }
 }
 
+/** 段差で飛び出し、落ちてくる路面に追いつくまで空中にいる */
+function jump(r, P, dt, s0, g0, emit) {
+  const ground = surfaceY(r.f, r.lat);
+  if (r.air > 0) {
+    r.vy -= G * P.jumpGravity * dt; r.y += r.vy * dt; r.airT += dt; r.air = r.y - ground;
+    if (r.air <= 0) { r.air = 0; r.land = 1; r.wobble = Math.min(0.85, r.wobble + P.landWobble * (1 + 2 * Math.abs(Math.sin(r.beta)))); emit('land', r.airT); }
+    return;
+  }
+  for (const [s, h] of track.course.jumps || []) if (s0 < s && r.s >= s && r.v > 4) {
+    r.y = ground + h * Math.min(1, (r.s - s) / 2) + 0.01; r.vy = -g0 * r.v + P.jumpPop; r.airT = 0; r.air = r.y - ground; emit('jump');
+  }
+}
 function move(r, dt) {
   const d = r.v * dt / Math.hypot(1, r.f.grade); r.dist += d;
   r.x += Math.sin(r.dir) * d; r.z += Math.cos(r.dir) * d;
@@ -151,13 +169,13 @@ function traffic(r, P, dt, emit) {
     if (c.s < r.s - 60 || c.s > track.len - 60 || c.s < 20) { c.on = false; c.gone = true; continue; }
     if (r.mode !== 'ride') continue;
     const ds = c.s - r.s, dl = Math.abs(c.lat - r.lat);
-    if (Math.abs(ds) < hl && dl < hw) crash(r, P, emit, track.course.words.car);
+    if (r.air < 1.5 && Math.abs(ds) < hl && dl < hw) crash(r, P, emit, track.course.words.car);
     else if (ds < 0 && !c.passed) { c.passed = true; if (dl < hw + 1.8 && r.v > 12) nearMiss(r, P, emit); }
   }
   if (P.obstacles && r.mode === 'ride') for (const c of r.cones) {
     if (c.hit || Math.abs(c.s - r.s) > 4) continue;
     const dl = Math.abs(c.lat - r.lat);
-    if (Math.abs(c.s - r.s) < 0.6 && dl < 0.5) { c.hit = c.passed = true; r.v *= 0.85; r.flow *= 0.3; r.wobble = Math.min(0.85, r.wobble + 0.3); emit('cone', c); }
+    if (Math.abs(c.s - r.s) < 0.6 && dl < 0.5 && r.air < 0.6) { c.hit = c.passed = true; r.v *= 0.85; r.flow *= 0.3; r.wobble = Math.min(0.85, r.wobble + 0.3); emit('cone', c); }
     else if (c.s < r.s && !c.passed) { c.passed = true; if (dl < 1.3 && r.v > 12 && r.s - r.near > 15) { r.near = r.s; nearMiss(r, P, emit); } }
   }
 }

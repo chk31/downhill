@@ -60,7 +60,7 @@ async function boot() {
   const emit = (e, v) => {
     if (state !== 'ride') return; sfx[e]?.(v);
     if (e === 'near') { r.nears = (r.nears || 0) + 1; say('ニアミス', 'good'); }
-    if (e === 'scrape') { say('接触', 'bad'); kick = 0.5; } if (e === 'cone') { say(track.course.words.cone, 'bad'); kick = 0.35; } if (e === 'bail') { say(v, 'bad'); kick = 1; }
+    if (e === 'scrape') { say('接触', 'bad'); kick = 0.5; } if (e === 'land') kick = Math.max(kick, 0.4); if (e === 'cone') { say(track.course.words.cone, 'bad'); kick = 0.35; } if (e === 'bail') { say(v, 'bad'); kick = 1; }
     if (e === 'respawn') snap = true;
     if (e === 'split' && !practice) { const d = best?.splits?.[v] != null ? r.time - best.splits[v] : null; el('split').textContent = `区間${v + 1}　${fmt(r.time)}` + (d == null ? '' : `　${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`); el('split').className = d == null ? '' : d < 0 ? 'fast' : 'slow'; }
     if (e === 'finish') finish();
@@ -91,15 +91,18 @@ async function boot() {
     cp.set(pos.x - Math.sin(y2) * dist, 0, pos.z - Math.cos(y2) * dist); locate(cp.x, cp.z, r.idx, cf);
     const cs = sideType(cf.i, cf.lat), cl = cf.half + (cs === 'w' ? cf.edge - 0.3 : cs === 'c' ? cf.edge + 1.8 : 99), ex = Math.abs(cf.lat) - cl;      // 壁の中に入らない
     if (ex > 0) { const q = Math.sign(cf.lat) * ex; cp.x += Math.cos(cf.h) * q; cp.z -= Math.sin(cf.h) * q; cf.lat -= q; } gradeS += (r.f.grade - gradeS) * e(4);
-    cp.y = Math.max(pos.y + dist * gradeS * Math.cos(yaw + orbit - r.f.h), Math.abs(cf.lat) < 8 ? surfaceY(cf, cf.lat) : pos.y) + P.camHeight * low;
-    cam.position.copy(cp); look.set(pos.x + Math.sin(yaw) * 9, pos.y + 1.05 - gradeS * 9, pos.z + Math.cos(yaw) * 9); if (orbit) look.lerp(pos.clone().setY(pos.y + 1), Math.min(1, Math.abs(orbit) * 1.4)); cam.up.set(0, 1, 0); cam.lookAt(look);
+    const py = pos.y - bump - r.air * 0.45; cp.y = Math.max(py + dist * gradeS * Math.cos(yaw + orbit - r.f.h), Math.abs(cf.lat) < 8 ? surfaceY(cf, cf.lat) : pos.y) + P.camHeight * low;
+    cam.position.copy(cp); look.set(pos.x + Math.sin(yaw) * 9, py + 1.05 - gradeS * 9 * P.camPitch * (track.course.pitch ?? 1), pos.z + Math.cos(yaw) * 9); if (orbit) look.lerp(pos.clone().setY(pos.y + 1), Math.min(1, Math.abs(orbit) * 1.4)); cam.up.set(0, 1, 0); cam.lookAt(look);
     latS += (r.lean * Math.min(1, r.v / 15) - latS) * e(5); roll = -latS * P.camRoll * (calm ? 0 : 1); cam.rotateZ(roll);
-    kick = Math.max(0, kick - dt * 2.2); const sh = calm ? 0 : (P.shake * sp ** 3 * 0.012 + kick * 0.05 + r.wobble * 0.012) * (paused ? 0 : 1); cam.rotateX(Math.sin(tt * 47) * sh); cam.rotateY(Math.sin(tt * 39 + 1) * sh);
+    kick = Math.max(0, kick - dt * 2.2); const sh = calm ? 0 : (P.shake * sp ** 3 * 0.012 + kick * 0.05 + (r.stair && r.mode === 'ride' ? 0.009 * P.stairShake * Math.min(1, r.v / 14) : 0) + r.wobble * 0.012) * (paused ? 0 : 1); cam.rotateX(Math.sin(tt * 47) * sh); cam.rotateY(Math.sin(tt * 39 + 1) * sh);
     fov += ((state === 'title' ? 62 : P.fovMin + (P.fovMax - P.fovMin) * sp ** 1.3) - fov) * e(4); const v = cam.aspect < 0.8 ? Math.min(105, fov * 1.12) : fov; if (Math.abs(cam.fov - v) > 0.01) { cam.fov = v; cam.updateProjectionMatrix(); }
     snap = false;
   }
+  let bump = 0, stepN = 0;
   function pose() {
-    pos.set(r.x, surfaceY(r.f, r.lat) - (r.fall ? 9 * r.bail * r.bail : 0), r.z); const slopeAt = h => { const a = -(h - r.f.h); return -r.f.grade * Math.cos(a) - r.f.bank * Math.sin(a); };
+    const st = r.stair && r.mode === 'ride', n = Math.floor(r.s); bump = st ? Math.abs(Math.sin(r.s * Math.PI)) * 0.1 * Math.min(1.5, P.stairShake) : 0; if (st && n !== stepN && state === 'ride' && !paused) sfx.step(); stepN = n;
+    const air = Math.min(1, r.air * 2.5), gr = r.f.grade * (1 - air * 0.75) + (st ? Math.sin(r.s * 2 * Math.PI) * 0.09 * P.stairShake * (calm ? 0.3 : 1) : 0);
+    pos.set(r.x, surfaceY(r.f, r.lat) - (r.fall ? 9 * r.bail * r.bail : 0) + r.air + bump, r.z); const slopeAt = h => { const a = -(h - r.f.h); return -gr * Math.cos(a) - r.f.bank * Math.sin(a); };
     const h = r.dir - r.beta; fwd.set(Math.sin(h), slopeAt(h), Math.cos(h)).normalize(); left.set(Math.cos(h), slopeAt(h + Math.PI / 2), -Math.sin(h)).normalize(); up.crossVectors(fwd, left).normalize(); left.crossVectors(up, fwd);
     mat.makeBasis(left, up, fwd).scale(new THREE.Vector3(1.12, 1.12, 1.12)).setPosition(pos); fwd.set(Math.sin(r.dir), 0, Math.cos(r.dir));
   }

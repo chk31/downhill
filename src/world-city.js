@@ -3,7 +3,7 @@
 import * as THREE from '../lib/three.module.min.js';
 import { track as T, START, HALF } from './track.js';
 import { Builder, vmat, reseed, rnd, rr, C, V, hash, G, makeTerrain, terrainMeshes, groundY, place, blob, flushInstances, banner, atmosphere, clouds, water } from './world.js';
-import { at, basis, yaw, Strip, clear } from './ribbon.js';
+import { at, at as at0, basis, basis as basis0, yaw, Strip, clear } from './ribbon.js';
 
 const WALL = { street: ['#f2c879', '#e98f6b', '#8cc0b2', '#f0dcb8', '#d9798a', '#7fa9c4', '#e7b35c'], market: ['#e5a45f', '#5f9f9a', '#d8c39c', '#c9665a', '#9cb37a'], alley: ['#c98a68', '#7d9fa0', '#c9b48e', '#a9685f', '#8f9c78', '#d3a566', '#8a86a5'], canal: ['#e0b27a', '#79a7a6', '#d18a72', '#d9cba8'] };
 const CLOTH = ['#e2503c', '#f3b43a', '#2f8f8c', '#f5ead2', '#e88aa0', '#4a78b0', '#8fb34f'].map(C), LAMP = ['#ffd27a', '#ffb65c', '#ffe6a8'].map(C), LANT = ['#ff6a3c', '#ffb02e', '#ff4d5e', '#ffd86b', '#7fe0c0'].map(C);
@@ -22,37 +22,47 @@ class SignBuilder {
 }
 let signs;
 /** 壁から突き出す看板。走る向きから正しく読める */
-function blade(q, s, lat, y, w, h, k) { signs.add(at(q, lat + (s > 0 ? -w : 0), y), at(q, lat + (s > 0 ? 0 : w), y), at(q, lat + (s > 0 ? 0 : w), y + h), at(q, lat + (s > 0 ? -w : 0), y + h), k); }
+function blade(at, q, s, lat, y, w, h, k) { signs.add(at(q, lat + (s > 0 ? -w : 0), y), at(q, lat + (s > 0 ? 0 : w), y), at(q, lat + (s > 0 ? 0 : w), y + h), at(q, lat + (s > 0 ? -w : 0), y + h), k); }
 
+/** 家は坂に合わせて傾けず、水平のまま1軒ずつ段々に下げる。base は家の床の高さ */
 function facade(st, i, s, wall, z) {
+  const e0 = Math.min(i + 3, T.n - 1), base = (T.y[i] + T.y[e0]) / 2, at = (q, l, y) => { const p = at0(q, l, 0); p.y = base + y; return p; }, basis = (q, l, y) => new THREE.Matrix4().makeRotationY(yaw(q)).setPosition(at(q, l, y));
   // i は3サンプル(6m)単位の先頭。s 側の壁 lat に家1軒ぶんの正面を張る
   const u = i / 3, e = Math.min(i + 3, T.n - 1), col = C(pick(WALL[z] || WALL.alley, u, s)), H = z === 'street' ? 8 + Math.floor(hash(u, s + 5) * 3) * 3 : z === 'market' ? 5.6 + hash(u, s) * 3.5 : 4.6 + hash(u, s + 2) * 5.5, dark = col.clone().multiplyScalar(0.62), trim = col.clone().lerp(C('#fff3dc'), 0.55), W = l => s * (wall + l), F = st.lit;
-  const R = (q0, q1, l1, y1, l2, y2, c, b = F) => st.r(b, i + q0, i + q1, W(l1), y1, W(l2), y2, c), roof = C(pick(['#a8523a', '#7d8a8c', '#8f4a3c', '#5f7f86', '#b87a4a'], u, s + 7)), n = e - i;
-  for (let q = 0; q < n; q++) { R(q, q + 1, 0, -1.4, 0, H, col); R(q, q + 1, -0.03, -1.4, -0.03, 0.55, dark); R(q, q + 1, -0.7, H - 0.25, 7, H + 2.2, roof); R(q, q + 1, 7, H + 2.2, 13, H - 1, roof); }
-  F.quad(at(i, W(0), -1), at(i, W(7), -1), at(i, W(7), H + 2.2), at(i, W(0), H), dark); F.quad(at(e, W(0), -1), at(e, W(7), -1), at(e, W(7), H + 2.2), at(e, W(0), H), dark);
+  const R = (q0, q1, l1, y1, l2, y2, c, b = F) => b.quad(at(i + q0, W(l1), y1), at(i + q1, W(l1), y1), at(i + q1, W(l2), y2), at(i + q0, W(l2), y2), c), roof = C(pick(['#a8523a', '#7d8a8c', '#8f4a3c', '#5f7f86', '#b87a4a'], u, s + 7)), n = e - i;
+  for (let q = 0; q < n; q++) { R(q, q + 1, 0, -3, 0, H, col); R(q, q + 1, -0.03, -3, -0.03, 0.3, dark); R(q, q + 1, -0.7, H - 0.25, 7, H + 2.2, roof); R(q, q + 1, 7, H + 2.2, 13, H - 1, roof); }
+  F.quad(at(i, W(0), -3), at(i, W(7), -3), at(i, W(7), H + 2.2), at(i, W(0), H), dark); F.quad(at(e, W(0), -3), at(e, W(7), -3), at(e, W(7), H + 2.2), at(e, W(0), H), dark);
   const lamp = pick(LAMP, u, s), rs = hash(u, s + 9), shop = z === 'street' || z === 'market';
   if (shop) {                                                    // 間口の広い店先
     R(0.2, n - 0.2, -0.05, 0.1, -0.05, 2.5, C('#4a3128')); R(0.3, n - 0.3, -0.07, 1.5, -0.07, 2.4, lamp, st.glow); R(0.3, n - 0.3, -0.09, 0.15, -0.45, 0.8, pick(CLOTH, u, s + 3)); for (let k = 0; k < 5; k++) R(0.35 + k * n / 6, 0.35 + k * n / 6 + 0.32, -0.1, 0.8, -0.42, 1.05, pick([C('#f08a3c'), C('#e34b3a'), C('#9dc04a'), C('#f6cf4a')], u * 7 + k, s));
     const aw = pick(CLOTH, u, s + 4), aw2 = C('#f5ead2'); for (let k = 0; k < 6; k++) R(k * n / 6, (k + 1) * n / 6, 0, 3.1, z === 'street' ? -1.6 : -0.75, 2.55, k % 2 ? aw : aw2);
-    if (rs < 0.75) blade(i + 0.4 + rs, s, W(z === 'street' ? -0.05 : -0.03), 3.5, z === 'street' ? 2 : 1.15, z === 'street' ? 1 : 0.6, (hash(u, s + 11) * 12) | 0);
+    if (rs < 0.75) blade(at, i + 0.4 + rs, s, W(z === 'street' ? -0.05 : -0.03), 3.5, z === 'street' ? 2 : 1.15, z === 'street' ? 1 : 0.6, (hash(u, s + 11) * 12) | 0);
   } else if (rs < 0.3) { R(0.8, 1.35, -0.05, 0, -0.05, 2.1, C(pick(['#2f6f73', '#8a3f34', '#d9b25f'], u, s))); R(0.8, 1.35, -0.06, 2.2, -0.06, 2.45, lamp, st.glow); }
   else if (rs < 0.5) { R(0.4, 1.7, -0.05, 0.1, -0.05, 2.2, C('#8d8f8f')); for (let k = 0; k < 5; k++) R(0.4, 1.7, -0.06, 0.4 + k * 0.4, -0.06, 0.45 + k * 0.4, C('#6d7072')); }
   for (let y = shop ? 4 : 3; y < H - 1.4; y += 3) for (let k = 0; k < 2; k++) { const a = 0.45 + k * 1.35, on = hash(u * 3 + k, y + s) < 0.42; R(a - 0.08, a + 0.83, -0.04, y - 0.12, -0.04, y + 1.52, trim); R(a, a + 0.75, -0.07, y, -0.07, y + 1.4, on ? lamp : C('#44506a'), on ? st.glow : F); R(a - 0.32, a - 0.1, -0.08, y, -0.08, y + 1.4, dark); R(a + 0.85, a + 1.07, -0.08, y, -0.08, y + 1.4, dark);
     if (hash(u + k, y * 2 + s) < 0.3) F.box(0.42, 0.55, 0.8, 0, 0, 0, '#d9d8d0', basis(i + a + 0.4, W(-0.22), y - 0.55)); }
   if (z !== 'street' && hash(u, s + 21) < 0.5) F.box(0.12, H, 0.12, 0, H / 2, 0, '#6f7f80', basis(i + 0.15, W(-0.08), 0));
-  if (z === 'alley' || z === 'canal') { if (rs > 0.55) { const p = at(i + 2.3, W(-0.18), 0); F.box(0.3, 0.32, 0.3, 0, 0.16, 0, '#b5623c', basis(i + 2.3, W(-0.18), 0)); blob(F, 0.34, p.x, p.y + 0.6, p.z, ['#5f9a4c', '#79b356']); } if (rs > 0.8) blade(i + 1.9, s, W(-0.02), 2.7, 0.75, 0.42, (hash(u, s + 12) * 12) | 0); }
+  if (z === 'alley' || z === 'canal') { if (rs > 0.55) { const p = at0(i + 2.3, W(-0.18), 0); F.box(0.3, 0.32, 0.3, 0, 0.16, 0, '#b5623c', basis0(i + 2.3, W(-0.18), 0)); blob(F, 0.34, p.x, p.y + 0.6, p.z, ['#5f9a4c', '#79b356']); } if (rs > 0.8) blade(at, i + 1.9, s, W(-0.02), 2.7, 0.75, 0.42, (hash(u, s + 12) * 12) | 0); }
 }
 
 function road(root) {
-  const st = new Strip(root); signs = new SignBuilder();
+  const st = new Strip(root); signs = new SignBuilder(); const jumps = new Set((T.course.jumps || []).map(j => j[0] / 2));
   const pal = { temple: ['#8d7f70', '#978875'], street: ['#62606c', '#5b5a67', '#686672'], market: ['#9a7c66', '#a58770', '#8f735f'], alley: ['#8a8078', '#7f766f', '#948a80'], canal: ['#a08c72', '#94816a', '#aa9679'], river: ['#a48a70', '#99806a', '#ad957b'] }; for (const k in pal) pal[k] = pal[k].map(C);
   const curb = C('#cfc4b0'), curb2 = C('#d8493a'), walk = ['#b29c86', '#a6917c'].map(C), wire = C('#2b2733'), grass = ['#7f9a4a', '#8ca653'].map(C), white = C('#f4ead6'), rail = C('#e8d9b8'), railD = C('#b8513c');
   for (let i = 0; i < T.n - 1; i++) {
     const w = T.half[i], e = T.edge[i], z = T.zone[i], tot = w + e, w2 = T.half[i + 1] + T.edge[i + 1], tile = z === 'market' || z === 'alley' || z === 'river' ? 4 : 2, j = i + 1;
     // 幅が変わる所でも隙間が出ないよう、外側は広いほうに合わせる
-    const wide = Math.max(tot, w2) + 0.3; for (let k = 0; k < tile; k++) { const a = -wide + 2 * wide * k / tile, b = -wide + 2 * wide * (k + 1) / tile; st.r(st.road, i, j, a, 0, b, 0, pal[z][(hash(i + k * 31, k) * pal[z].length) | 0]); }
+    const wide = Math.max(tot, w2) + 0.3; if (!T.stair[i]) for (let k = 0; k < tile; k++) { const a = -wide + 2 * wide * k / tile, b = -wide + 2 * wide * (k + 1) / tile; st.r(st.road, i, j, a, 0, b, 0, pal[z][(hash(i + k * 31, k) * pal[z].length) | 0]); }
+    if (T.stair[i]) for (let k = 0; k < 2; k++) {              // 1段 = 奥行き1m。踏面は水平、蹴込みは暗く、段鼻は明るく
+      const q = i + k / 2, L = (u, l, y) => { const p = at(u, l, 0); p.y = at(q + 0.25, 0, 0).y + y; return p; }, lo = at(q + 0.75, 0, 0).y - at(q + 0.25, 0, 0).y, c = C(['#a3968a', '#988b80', '#aea195'][(hash(i, k) * 3) | 0]);
+      st.road.quad(L(q, -wide, 0), L(q + 0.5, -wide, 0), L(q + 0.5, wide, 0), L(q, wide, 0), c); st.road.quad(L(q + 0.5, -wide, 0), L(q + 0.5, wide, 0), L(q + 0.5, wide, lo), L(q + 0.5, -wide, lo), C('#5a504c')); st.mark.quad(L(q + 0.42, -wide, 0.012), L(q + 0.5, -wide, 0.012), L(q + 0.5, wide, 0.012), L(q + 0.42, wide, 0.012), C('#ecd9a8'));
+    }
+    if (jumps.has(i)) {                                        // 段差の縁。縞の板を少し張り出す
+      const L = (u, l, y) => { const p = at(u, l, 0); p.y = at(i, l, 0).y + y; return p; };
+      for (let k = 0; k < 8; k++) { const a = -wide + wide * k / 4, b = a + wide / 4, c = C(k % 2 ? '#f2b53a' : '#3a3038'); st.lit.quad(L(i - 0.2, a, 0.03), L(i + 0.25, a, 0.03), L(i + 0.25, b, 0.03), L(i - 0.2, b, 0.03), c); st.lit.quad(L(i + 0.25, a, 0.03), L(i + 0.25, b, 0.03), L(i + 0.25, b, -0.9), L(i + 0.25, a, -0.9), k % 2 ? C('#a88a74') : C('#94775f')); }
+    }
     if (z === 'street' || z === 'temple') { for (const s of [-1, 1]) st.r(st.mark, i, j, s * (w - 0.3), 0.02, s * (w - 0.18), 0.02, white); if (i % 5 < 3) st.r(st.mark, i, j, -0.07, 0.02, 0.07, 0.02, white); if (z === 'street' && i % 60 === 30) for (let k = -4; k <= 4; k++) st.r(st.mark, i, i + 1.3, k * 0.95 - 0.27, 0.02, k * 0.95 + 0.27, 0.02, white); }
-    if (z === 'alley') { st.r(st.mark, i, j, -0.13, 0.015, 0.13, 0.015, C('#5f5852')); if (hash(i, 77) < 0.12) st.r(st.mark, i, i + 0.7, 0.5, 0.012, 1.5, 0.012, C('#6e7f94')); }
+    if (z === 'alley' && !T.stair[i]) { st.r(st.mark, i, j, -0.13, 0.015, 0.13, 0.015, C('#5f5852')); if (hash(i, 77) < 0.12) st.r(st.mark, i, i + 0.7, 0.5, 0.012, 1.5, 0.012, C('#6e7f94')); }
     for (const s of [-1, 1]) {
       const t = s > 0 ? T.right[i] : T.left[i], E = s * tot, wall = Math.max(T.half[i] + T.edge[i], w2);
       if (t === 'c') { st.r(st.lit, i, j, E, 0, E, 0.2, i % 2 ? curb : curb2); st.r(st.lit, i, j, E, 0.2, s * (tot + 2.6), 0.2, walk[i % 2]); }
