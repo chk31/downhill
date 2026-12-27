@@ -24,6 +24,11 @@ check(Math.abs(a.time - b.time) < 3, `刻み幅に依存しない (120Hz ${a.tim
 const tuckOnly = run(DEFAULTS, 120, (r, P) => ({ ...botInput(r, P), slide: false, brake: 0, tuck: 1 }));
 console.log('常にタック:', JSON.stringify(tuckOnly)); check(tuckOnly.misses > 0, '減速しないと転倒する');
 const idle = run(DEFAULTS, 120, () => ({ steer: 0, tuck: 0, brake: 0, slide: false })); console.log('無操作:', idle.done, idle.misses);
+{ // 全切りスイッチ: 無入力なら、カーブでもスライド中でも向きが変わらない
+  const i = T.k.slice(0, T.n - 100).reduce((b, k, i, a) => i > 60 && Math.abs(k) > Math.abs(a[b]) ? i : b, 61), turn = (P, air, slide) => { const r = newRun(i * DS - 4, 15), d = r.dir; r.slideDir = 1; if (air) { r.air = 3; r.vy = 0; r.y = T.y[i] + 3; } for (let t = 0; t < 0.15; t += 1 / 120) step(r, { steer: 0, tuck: 0, brake: 0, slide }, P, 1 / 120); return Math.abs(r.dir - d); };
+  const off = { ...DEFAULTS, noAssist: 1, traffic: 0, obstacles: 0, slideTurn: 0, slideHook: 0 }, on = { ...off, noAssist: 0 };
+  check(turn(off) < 1e-9 && turn(off, true) < 1e-9 && turn(off, false, true) < 1e-9 && turn(on) > 1e-4 && turn(on, true) > 1e-3, 'アシスト全切りで道なりに向かない');
+}
 if (T.cuts.length) {
   for (const c of T.cuts) console.log(`近道 ${c.F * 2}→${c.M * 2}m: ${(c.M - c.F) * 2}m が ${(c.b - c.a) * 2}m  最大勾配 ${(c.max * 100).toFixed(0)}%  最小半径 ${(1 / Math.max(...T.k.slice(c.a, c.b).map(Math.abs))).toFixed(0)}m  分岐 ${c.decide}`);
   const s = run(DEFAULTS, 120, (r, P) => botInput(r, P, true)); console.log('近道:', JSON.stringify(s));

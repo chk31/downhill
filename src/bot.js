@@ -1,5 +1,6 @@
 // 自動走行。タイトル画面のデモ・ゴール後の流し・自動検証に使う
 import { frame, track } from './track.js';
+import { follow } from './params.js';
 import { gripAt } from './physics.js';
 export function botInput(r, P, useCut = false) {
   // 近道を使うときは、入口の先を近道側の道として読む
@@ -17,18 +18,20 @@ export function botInput(r, P, useCut = false) {
   const tx = a.x - Math.cos(a.h) * lat, tz = a.z + Math.sin(a.h) * lat;
   let e = Math.atan2(tx - r.x, tz - r.z) - r.dir; e = Math.atan2(Math.sin(e), Math.cos(e));
   // 曲がりきれない速度ならコーナー入口からスライド。手前では立って待つ
-  const vmax = f => Math.sqrt(gripAt(f, P) * 0.78 / Math.max(1e-4, Math.abs(f.k) * (1 - P.assist)));
+  const vmax = f => Math.sqrt(gripAt(f, P) * 0.78 / Math.max(1e-4, Math.abs(f.k) * (1 - follow(P, 'assist'))));
   let over = 0, brake = 0;
   for (let d = 0; d < 6 + r.v * 2.4; d += 4) {
     const f = ahead(d), o = r.v - vmax(f);
     if (d < 4 + r.v * 0.45 && o > over) over = o;
     if (r.v - Math.sqrt((vmax(f) + 9 * w) ** 2 + 2 * 2.5 * d) > 0) brake = 1;      // スライドでも足りない速度だけ先に落とす
   }
+  const rest = r.hold > 0.7 && !r.sliding;                            // 滑り出す前に傾きを戻す
   const slide = over > (r.sliding ? 0 : 1) && Math.abs(r.f.k) > 0.004;
   const kNow = Math.max(Math.abs(r.f.k), Math.abs(ahead(r.v * 0.5).k));
   const drift = Math.abs(e) > 0.13;                                   // 狙いから流されている
-  const tight = drift || kNow * r.v * r.v * (1 - P.assist) > gripAt(r.f, P) * P.tuckGrip * 0.75;   // タックでは曲がりきれない
+  const tight = drift || kNow * r.v * r.v * (1 - follow(P, 'assist')) > gripAt(r.f, P) * P.tuckGrip * 0.75;   // タックでは曲がりきれない
   if (slide) return { steer: Math.max(-1, Math.min(1, -e * 4)), tuck: 0, brake: 0, slide };
-  const ff = 0.45 * r.f.k * r.v * r.v * (1 - P.assist) / gripAt(r.f, P);   // カーブで外へ流れる分を先に当てる
-  return { steer: Math.max(-1, Math.min(1, ff - e * 4)), tuck: brake || over > 0 || tight ? 0 : 1, brake, slide };
+  const ff = 0.45 * r.f.k * r.v * r.v * (1 - follow(P, 'assist')) / gripAt(r.f, P);   // カーブで外へ流れる分を先に当てる
+  const lim = rest ? 0.3 : 1;
+  return { steer: Math.max(-lim, Math.min(lim, ff - e * 4)), tuck: brake || over > 0 || tight ? 0 : 1, brake, slide };
 }

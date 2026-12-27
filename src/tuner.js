@@ -4,12 +4,16 @@ const $ = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(
 export function initTuner(api) {
   const panel = document.getElementById('tuner'), body = document.getElementById('tuner-body'), live = document.getElementById('live'), msg = document.getElementById('tuner-msg'), rows = {};
   const say = t => { msg.textContent = t; clearTimeout(say.t); say.t = setTimeout(() => msg.textContent = '', 3500); };
-  const paint = k => { const { d, range, num, row } = rows[k], v = P[k]; range.value = v; if (document.activeElement !== num) num.value = +v.toFixed(5); range.style.setProperty('--p', (v - d[3]) / (d[4] - d[3]) * 100 + '%'); row.classList.toggle('mod', v !== d[2]); };
+  const paint = k => { if (rows[k].box) { rows[k].box.checked = !!P[k]; rows[k].row.classList.toggle('mod', !!P[k]); return; } const { d, range, num, row } = rows[k], v = P[k]; range.value = v; if (document.activeElement !== num) num.value = +v.toFixed(5); range.style.setProperty('--p', (v - d[3]) / (d[4] - d[3]) * 100 + '%'); row.classList.toggle('mod', v !== d[2]); };
   const all = () => DEFS.forEach(d => paint(d[0]));
   const set = (k, v) => { if (v === '' || !isFinite(v)) return; applyParams({ [k]: +v }); paint(k); saveParams(); };
   GROUPS.forEach(([name, defs], gi) => {
-    const det = $('details', { open: gi < 3 }, $('summary', { textContent: name }));
+    const det = $('details', { open: gi < 4 }, $('summary', { textContent: name }));
     for (const d of defs) {
+      if (d[7] === 'switch') {
+        const k = d[0], box = $('input', { type: 'checkbox', id: 'r-' + k }), row = $('div', { className: 'row' }, $('label', { className: 'switch', htmlFor: 'r-' + k }, d[1], box), $('small', { textContent: d[6] }));
+        box.setAttribute('role', 'switch'); box.onchange = () => { set(k, box.checked ? 1 : 0); box.blur(); }; rows[k] = { box, row }; det.append(row); continue;
+      }
       const [k, label, def, min, max, st, help] = d, range = $('input', { type: 'range', id: 'r-' + k, min, max, step: st }), num = $('input', { type: 'number', id: 'n-' + k, min, max, step: st, ariaLabel: label }), reset = $('button', { type: 'button', className: 'reset', textContent: '戻す', title: `初期値 ${def}`, ariaLabel: label + 'を初期値に戻す' });
       const row = $('div', { className: 'row' }, $('label', { htmlFor: 'r-' + k, textContent: label }), num, reset, range, $('small', { textContent: help ? `${help}（${k}）` : k }));
       range.oninput = () => set(k, range.value); range.onpointerup = () => range.blur(); num.onkeydown = e => { if (e.key === 'Enter') num.blur(); }; num.oninput = () => set(k, num.value); num.onblur = () => paint(k); reset.onclick = () => { P[k] = def; paint(k); saveParams(); };

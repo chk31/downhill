@@ -59,6 +59,7 @@ async function boot() {
   }
   const emit = (e, v) => {
     if (state !== 'ride') return; sfx[e]?.(v);
+    if (e === 'slip') { say('滑り出した', 'bad'); sfx.scrape(); kick = Math.max(kick, 0.5); }
     if (e === 'cut') say('近道', 'good');
     if (e === 'near') { r.nears = (r.nears || 0) + 1; say('ニアミス', 'good'); }
     if (e === 'scrape') { say('接触', 'bad'); kick = 0.5; } if (e === 'land') kick = Math.max(kick, 0.4); if (e === 'cone') { say(track.course.words.cone, 'bad'); kick = 0.35; } if (e === 'bail') { say(v, 'bad'); kick = 1; }
@@ -95,7 +96,7 @@ async function boot() {
     const py = pos.y - bump - r.air * 0.45; cp.y = Math.max(py + dist * gradeS * Math.cos(yaw + orbit - r.f.h), Math.abs(cf.lat) < 8 ? surfaceY(cf, cf.lat) : pos.y) + P.camHeight * low;
     cam.position.copy(cp); look.set(pos.x + Math.sin(yaw) * 9, py + 1.05 - gradeS * 9 * P.camPitch * (track.course.pitch ?? 1), pos.z + Math.cos(yaw) * 9); if (orbit) look.lerp(pos.clone().setY(pos.y + 1), Math.min(1, Math.abs(orbit) * 1.4)); cam.up.set(0, 1, 0); cam.lookAt(look);
     latS += (r.lean * Math.min(1, r.v / 15) - latS) * e(5); roll = -latS * P.camRoll * (calm ? 0 : 1); cam.rotateZ(roll);
-    kick = Math.max(0, kick - dt * 2.2); const sh = calm ? 0 : (P.shake * sp ** 3 * 0.012 + kick * 0.05 + (r.stair && r.mode === 'ride' ? 0.009 * P.stairShake * Math.min(1, r.v / 14) : 0) + r.wobble * 0.012) * (paused ? 0 : 1); cam.rotateX(Math.sin(tt * 47) * sh); cam.rotateY(Math.sin(tt * 39 + 1) * sh);
+    kick = Math.max(0, kick - dt * 2.2); const sh = calm ? 0 : (P.shake * sp ** 3 * 0.012 + kick * 0.05 + (r.stair && r.mode === 'ride' ? 0.009 * P.stairShake * Math.min(1, r.v / 14) : 0) + r.wobble * 0.012 + (r.mode === 'ride' ? Math.max(0, r.hold - 0.6) * 0.01 : 0)) * (paused ? 0 : 1); cam.rotateX(Math.sin(tt * 47) * sh); cam.rotateY(Math.sin(tt * 39 + 1) * sh);
     fov += ((state === 'title' ? 62 : P.fovMin + (P.fovMax - P.fovMin) * sp ** 1.3) - fov) * e(4); const v = cam.aspect < 0.8 ? Math.min(105, fov * 1.12) : fov; if (Math.abs(cam.fov - v) > 0.01) { cam.fov = v; cam.updateProjectionMatrix(); }
     snap = false;
   }
@@ -107,18 +108,19 @@ async function boot() {
     const h = r.dir - r.beta; fwd.set(Math.sin(h), slopeAt(h), Math.cos(h)).normalize(); left.set(Math.cos(h), slopeAt(h + Math.PI / 2), -Math.sin(h)).normalize(); up.crossVectors(fwd, left).normalize(); left.crossVectors(up, fwd);
     mat.makeBasis(left, up, fwd).scale(new THREE.Vector3(1.12, 1.12, 1.12)).setPosition(pos); fwd.set(Math.sin(r.dir), 0, Math.cos(r.dir));
   }
-  const hud = { t: el('time'), s: el('speed'), f: el('flow'), w: el('wob'), p: el('prog'), m: el('miss'), last: '' };
+  const hud = { t: el('time'), s: el('speed'), f: el('flow'), w: el('wob'), e: el('edge'), p: el('prog'), m: el('miss'), last: '' };
   let last = performance.now(), slow = 0, fast = 0;
   function tick(now) {
     requestAnimationFrame(tick); const raw = (now - last) / 1000; last = now; let dt = Math.min(0.05, Math.max(0, raw));
     if (raw < 0.2) { slow = raw > 0.024 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && dpr > 0.8) { dpr = Math.max(0.75, dpr * 0.8); slow = 0; resize(); } }      // 重い端末では解像度を下げる
     const inp = readInput(); if (inp.start) state === 'ride' && !r.done ? setPause(!paused) : start(); if (paused) dt = 0;
     dt *= state === 'title' ? 0.85 : P.timeScale;
-    if (dt > 0) { const n = Math.ceil(dt / (1 / 120)); for (let i = 0; i < n; i++) { const auto = state === 'title' || r.done, q = auto ? botInput(r, P) : inp; if (r.done) { q.tuck = 0; q.brake = r.v > 3 ? 1 : 0; q.slide = false; if (r.s > track.len - 45) { q.brake = 1; r.v *= Math.exp(-5 * dt / n); } } step(r, q, P, dt / n, emit); }
+    const BP = state === 'title' || r.done ? { ...P, noAssist: 0 } : P;      // デモ走行は補助つきのまま
+    if (dt > 0) { const n = Math.ceil(dt / (1 / 120)); for (let i = 0; i < n; i++) { const auto = state === 'title' || r.done, q = auto ? botInput(r, BP) : inp; if (r.done) { q.tuck = 0; q.brake = r.v > 3 ? 1 : 0; q.slide = false; if (r.s > track.len - 45) { q.brake = 1; r.v *= Math.exp(-5 * dt / n); } } step(r, q, BP, dt / n, emit); }
       if (state === 'title' && r.done) demo(); }
     pose(); rider.update(r, dt, mat); fx.update(r, pos, fwd, dt, P, calm); camera(dt); world.update(pos, fwd); world.tick?.(dt); updateAudio(r, P, !paused && state !== 'title');
     if (toast > 0 && (toast -= dt) <= 0) el('msg').classList.remove('show');
-    if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); el('hud').classList.toggle('hot', r.mode === 'ride' && !r.done && overspeed(r, P) > 0.5); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.p - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
+    if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); el('hud').classList.toggle('hot', r.mode === 'ride' && !r.done && overspeed(r, P) > 0.5); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); el('hud').classList.toggle('leaning', r.mode === 'ride' && (r.hold > 0.35 || r.slip)); el('hud').classList.toggle('slipping', r.slip || r.hold > 0.75); hud.e.style.transform = `scaleX(${r.hold.toFixed(3)})`; hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.p - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
     tuner.update(r); gl.render(scene, cam);
   }
   resize(); show('title'); cards(); el('loading').remove();

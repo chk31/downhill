@@ -20,20 +20,21 @@
     <p class="lead" id="lead"></p>
     <div class="go"><button id="b-start" class="main">走る</button></div>
     <dl class="keys">
-      <div><dt>← →</dt><dd>曲がる</dd></div>
+      <div><dt>← →</dt><dd>曲がる。傾け続けると滑り出す</dd></div>
       <div><dt>↑</dt><dd>タックで加速。曲がりにくくなる</dd></div>
       <div><dt>Space</dt><dd>スライド。減速しながら道なりに曲がる</dd></div>
       <div><dt>↓</dt><dd>フットブレーキ</dd></div>
       <div><dt>R / Esc</dt><dd>最初から / 一時停止</dd></div>
     </dl>
-    <p class="tip">速度が黄色になったら、曲がりきれない合図。スライドで抜けよう。</p>
-    <p class="touchhelp">画面の左右をタッチでその方向へ曲がる。下部をタッチか、触れたまま指を下げるとスライド。離すとタックで加速、両側タッチでブレーキ。</p>
+    <p class="tip">速度が黄色になったら、曲がりきれない合図。スライドで抜けよう。傾きのバーが満ちる前に、一瞬戻すこと。</p>
+    <p class="touchhelp">画面の左右をタッチでその方向へ曲がる。触れ続けると滑り出すので、小刻みに離す。下部をタッチか、触れたまま指を下げるとスライド。離すとタックで加速、両側タッチでブレーキ。</p>
   </section>
 
   <section id="hud" hidden>
     <div class="top"><b id="time">0:00.00</b><span id="split"></span></div>
     <div id="prog" aria-hidden="true"><i></i></div>
     <p id="msg" role="status"></p>
+    <div class="wob edge"><span>傾き</span><i><em id="edge"></em></i></div>
     <div class="wob"><span>ふらつき</span><i><em id="wob"></em></i></div>
     <div class="spd"><p><b id="speed">0</b><span>km/h</span></p><div class="flow"><span>FLOW</span><i><em id="flow"></em></i></div><span id="miss">ノーミス</span></div>
     <button id="b-pause" aria-label="一時停止"><i></i><i></i></button>

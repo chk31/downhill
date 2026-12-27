@@ -1,5 +1,6 @@
 // 走りの本体。描画に依存しないので node でも回せる (tools/simulate.mjs)
 import { track, frame, locate, limit, sideType, surfaceY, progress, cutAt, START } from './track.js';
+import { follow } from './params.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const ease = (r, dt) => 1 - Math.exp(-r * dt);
 const G = 9.81;
@@ -11,7 +12,7 @@ const SIZE = { small: [1.5, 0.75], car: [2.1, 1.15] };     // 当たり判定 [�
 /** この先のコーナーを今の速度のまま立ち姿勢で曲がれないとき、超過分 (m/s) を返す */
 export function overspeed(r, P) {
   let over = 0;
-  for (let d = 0; d < 6 + r.v * 1.3; d += 5) { const f = frame(r.s + d); over = Math.max(over, r.v - Math.sqrt(gripAt(f, P) * 0.8 / Math.max(1e-4, Math.abs(f.k) * (1 - P.assist)))); }
+  for (let d = 0; d < 6 + r.v * 1.3; d += 5) { const f = frame(r.s + d); over = Math.max(over, r.v - Math.sqrt(gripAt(f, P) * 0.8 / Math.max(1e-4, Math.abs(f.k) * (1 - follow(P, 'assist'))))); }
   return over;
 }
 
@@ -19,7 +20,7 @@ export function newRun(s = START, v = 5) {
   const f = frame(s), lat = -0.35 * f.half, C = track.course;
   return {
     x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s, p: progress(s), cuts: 0, lat, idx: f.i, f,
-    lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
+    lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, slip: false, hold: 0, holdDir: 1, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
     air: 0, y: 0, vy: 0, airT: 0, land: 0, stair: false,
     mode: 'ride', bail: 0, safe: 0, off: false, time: 0, misses: 0, top: 0, near: 0, dist: 0, splits: [], started: false, done: false,
     cars: C.cars.map(c => ({ trig: c[0], ahead: c[1], v: c[2], on: false, gone: false, s: 0, lat: 0, side: c[2] > 0 ? -1 : 1, passed: false, small: frame(c[0] + c[1]).half < 4 })),
@@ -30,7 +31,7 @@ export function newRun(s = START, v = 5) {
 export function place(r, s, v) {
   const f = frame(s), lat = -0.26 * f.half;
   Object.assign(r, { x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s: f.s, p: progress(f.s), lat, idx: f.i, f, lean: 0, beta: 0,
-    sliding: false, wobble: 0, mode: 'ride', bail: 0, fall: false, air: 0, land: 0, safe: 1.5 });
+    sliding: false, slip: false, hold: 0, wobble: 0, mode: 'ride', bail: 0, fall: false, air: 0, land: 0, safe: 1.5 });
 }
 
 /** 1ステップ進める。inp: {steer:-1..1, tuck, brake:0..1, slide:bool}  emit(name, value) */
@@ -61,11 +62,21 @@ export function step(r, inp, P, dt, emit = () => {}) {
 
   // ---- スライド ----
   const v = Math.max(r.v, 0.1), maxB = P.slideAngle * Math.PI / 180;
+  // 傾け続けると hold がたまり、1で意図せず滑り出す。戻すと回復。自分でスライドを押せば制御できるスライドになる
+  if (r.slip && (inp.slide || steer * r.slideDir < 0.3 || r.v < P.slideMin)) { r.slip = false; r.hold = 0.3; }
+  const press = Math.max(0, Math.abs(steer) - 0.35) / 0.65;
+  if (press > 0 && Math.sign(steer) !== r.holdDir) { r.holdDir = Math.sign(steer); r.hold *= 0.4; }      // 切り返せばほぼ仕切り直し
+  if (r.sliding || r.air > 0) r.hold = r.slip ? 1 : Math.max(0, r.hold - dt * 4);
+  else if (press > 0 && steer * r.lean > 0 && r.v > P.slipMin && P.slipTime < 5) r.hold = Math.min(1, r.hold + press * dt / P.slipTime);
+  else r.hold = Math.max(0, r.hold - dt * P.slipRecover / P.slipTime);
+  if (r.hold >= 1 && !r.slip && !r.sliding && !inp.slide) {
+    r.slip = r.sliding = true; r.slideDir = Math.sign(steer); r.wobble = Math.min(0.8, r.wobble + P.slipWobble); r.flow *= 0.5; emit('slip');
+  }
   if (inp.slide && !r.sliding && r.v > P.slideMin) {
-    r.sliding = true; r.slideDir = Math.abs(steer) > 0.15 ? Math.sign(steer) : Math.abs(r.lean) > 0.1 ? Math.sign(r.lean) : f.k < 0 ? -1 : 1;
+    r.sliding = true; r.slideDir = Math.abs(steer) > 0.15 ? Math.sign(steer) : Math.abs(r.lean) > 0.1 ? Math.sign(r.lean) : P.noAssist ? r.slideDir : f.k < 0 ? -1 : 1;
     emit('slide');
   }
-  if (r.sliding && (!inp.slide || r.v < P.slideMin * 0.6)) r.sliding = false;
+  if (r.sliding && (!(inp.slide || r.slip) || r.v < P.slideMin * 0.6)) r.sliding = false;
   let turn = 0;                               // 右向きの旋回速度 rad/s
   if (r.sliding) {
     const s = steer * r.slideDir;             // 進行と逆へ切ると角度が浅くなり、そのまま逆スライドへ振り返せる
@@ -82,17 +93,17 @@ export function step(r, inp, P, dt, emit = () => {}) {
   const gripA = gripAt(f, P) * (r.stair ? P.stairGrip : 1) * (1 - r.tuck * (1 - P.tuckGrip)) * (r.sliding ? 0.5 : 1);
   const rel = -(r.dir - f.h);                 // 道に対する向き（右+）
   const carve = r.lean * Math.min(P.turnRate * Math.min(1, v / 3), gripA / v);
-  const guide = P.assist * f.k * r.v * Math.max(0, Math.cos(rel));
-  const cap = P.slideTurn * Math.abs(sb) / Math.max(v, 4);
+  const guide = follow(P, 'assist') * f.k * r.v * Math.max(0, Math.cos(rel));
+  const cap = P.slideTurn * (r.slip ? P.slipTurn : 1) * Math.abs(sb) / Math.max(v, 4);
   if (r.sliding) {
     // 補助: 左右入力を「道に対する向き」として扱う。入力なしなら道なりに流れ、cap を超える速度では外へふくらむ
     const kv = f.k * r.v * Math.max(0, Math.cos(rel)), want = kv + (steer * P.slideSteer * Math.PI / 180 - rel) * 3.5;
     const toward = want * r.beta >= 0 ? cap : cap * 0.4;       // 板の向きと逆へは曲がりにくい
     const auto = clamp(want, -toward, toward), manual = carve + cap * Math.sign(sb) + guide;
-    const mix = P.slideAssist * Math.min(1, Math.abs(sb) / 0.5);  // 板が横を向くにつれて補助へ移る
+    const mix = follow(P, 'slideAssist') * (r.slip ? P.slipAssist : 1) * Math.min(1, Math.abs(sb) / 0.5);  // 板が横を向くにつれて補助へ移る
     turn = manual + (auto - manual) * mix;
-  } else turn = carve + cap * Math.sign(sb) * (1 - P.slideAssist) + guide;
-  if (flying) turn = turn * P.airControl + f.k * r.v * (1 - P.airControl);      // 空中では道なりに流れる
+  } else turn = carve + cap * Math.sign(sb) * (1 - follow(P, 'slideAssist')) + guide;
+  if (flying) turn = turn * P.airControl + (P.noAssist ? 0 : f.k * r.v * (1 - P.airControl));      // 空中では道なりに流れる
   r.dir -= turn * dt; r.latAcc = turn * r.v;
 
   // ---- 加減速 ----
@@ -112,8 +123,9 @@ export function step(r, inp, P, dt, emit = () => {}) {
   // ---- ふらつき ----
   const over = Math.max(0, r.v - P.wobbleStart) / 10;
   r.wobble += dt * (P.wobbleGain * over * (1 - r.tuck) * (0.4 + Math.abs(r.lean)) + (r.off ? P.offroadWobble * r.v : 0) - P.wobbleDecay * (r.off ? 0 : 1 + r.brake + Math.abs(sb)) * (r.tuck > 0.5 || over === 0 || r.sliding ? 1 : 0.15));
+  if (r.slip) r.wobble += dt * (P.slipGrow + P.wobbleDecay * (1 + r.brake + Math.abs(sb)));      // 滑っている間は収まらない
   r.wobble = clamp(r.wobble, 0, 1);
-  if (r.wobble >= 1) return crash(r, P, emit, r.off ? '路肩でバランスを崩した' : 'スピードウォブル');
+  if (r.wobble >= 1) return crash(r, P, emit, r.slip ? '傾けすぎて転倒' : r.off ? '路肩でバランスを崩した' : 'スピードウォブル');
 
   // ---- レール・壁 ----
   const side = Math.sign(r.lat) || 1, lim = limit(r.idx, side);
