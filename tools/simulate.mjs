@@ -37,6 +37,17 @@ const idle = run(DEFAULTS, 120, () => ({ steer: 0, tuck: 0, brake: 0, slide: fal
   const i = T.k.slice(0, T.n - 100).findIndex((k, i) => i > 60 && k > 0.008), P = SLIP, lost = slide => { const r = newRun(i * DS, 20); let t0 = 0, v0 = 0; for (let t = 0; t < 1.1; t += 1 / 120) { step(r, { steer: 1, tuck: 0, brake: 0, slide: slide && t > 0.49 }, P, 1 / 120); if (r.sliding && !t0) { t0 = t; v0 = r.v; } if (t0 && t - t0 > 0.4) break; } return v0 - r.v; };
   const a = lost(false), b = lost(true); check(b > 0 && a < b * 0.7, `滑り出しの減速はスライドより小さい (0.4秒で ${(a * 3.6).toFixed(1)} / ${(b * 3.6).toFixed(1)} km/h)`);
 }
+if (T.jumps.length) { // 空中アクション: 全部の段差で、押しっぱなしは無反応・早く押せば成功・遅いフリップは失敗・着地後は離すまで滑らない
+  const P = { ...BOT, traffic: 0, obstacles: 0 }, fly = (js, make) => { const r = newRun(js - 30, 18), ev = []; r.x = r.f.x; r.z = r.f.z; let t = 0, up = 0, slid = false; for (; t < 4 && r.mode === 'ride' && !(up && r.air === 0); t += 1 / 120) { if (r.air > 0) up += 1 / 120; step(r, { ...botInput(r, P, true), slide: false, ...make(up, r) }, P, 1 / 120, (e, v) => /trick|land/.test(e) && ev.push(e === 'trickOk' ? v.kind : e)); }
+    if (r.mode === 'ride') { for (t = 0; t < 0.1; t += 1 / 120) step(r, { steer: 0, tuck: 0, brake: 0, slide: true }, P, 1 / 120); slid = r.sliding; } return { ev: ev.join(), r, slid, up }; };
+  const js = T.jumps.map(j => j[0]), all = f => js.every(f);
+  check(all(j => fly(j, up => up > 0 ? { steer: 0 } : {}).ev === 'land'), '空中で何も押さなければ普通のジャンプ');
+  check(all(j => fly(j, up => up > 0 ? { steer: up > 0.1 && up < 0.3 ? 1 : 0 } : {}).ev === 'trick,grab,land'), `つかむ: ${js.length}か所すべて成功`);
+  check(all(j => { const q = fly(j, up => up > 0 ? { steer: 0, slide: up > 0.1 } : {}); return q.ev === 'trick,flip,land' && !q.slid; }), '回す: すべて成功。着地後も離すまで滑らない');
+  check(all(j => !/flip|grab/.test(fly(j, () => ({ slide: true })).ev)), '踏み切り前から押しっぱなしなら出ない');
+  check(js.some(j => /trickMiss/.test(fly(j, (up, r) => ({ ...(up > 0 && { steer: 0 }), slide: r.vy < 0 && r.air > 0 && r.air < 0.1 && up > 0.2 })).ev)), '遅すぎる回転は失敗になる');
+  for (const cut of T.cuts.length ? [false, true] : [false]) { const s = run(BOT, 120, (r, P) => { const o = botInput(r, P, cut); return r.air > 0 ? { ...o, slide: r.airT > 0.05 } : o; }); const n = s.log.trickOk || 0; if (s.log.jump) check(s.done && s.misses === 0 && n > 0 && n === s.log.jump, `${cut ? '裏道' : '本線'}の段差すべてで板を回して完走 ${n}/${s.log.jump}回 ${s.time}s`); }
+}
 if (T.cuts.length) {
   for (const c of T.cuts) console.log(`近道 ${c.F * 2}→${c.M * 2}m: ${(c.M - c.F) * 2}m が ${(c.b - c.a) * 2}m  最大勾配 ${(c.max * 100).toFixed(0)}%  最小半径 ${(1 / Math.max(...T.k.slice(c.a, c.b).map(Math.abs))).toFixed(0)}m  分岐 ${c.decide}`);
   const s = run(BOT, 120, (r, P) => botInput(r, P, true)); console.log('近道:', JSON.stringify(s));

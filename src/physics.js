@@ -21,7 +21,7 @@ export function newRun(s = START, v = 5) {
   return {
     x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s, p: progress(s), cuts: 0, lat, idx: f.i, f,
     lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, slip: false, soft: false, hold: 0, holdDir: 1, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
-    air: 0, y: 0, vy: 0, airT: 0, land: 0, stair: false, aid: 1,
+    trick: null, tricks: 0, tryIn: { slide: true, dir: 0 }, held: false, air: 0, y: 0, vy: 0, airT: 0, land: 0, stair: false, aid: 1,
     mode: 'ride', bail: 0, safe: 0, off: false, time: 0, misses: 0, top: 0, near: 0, dist: 0, splits: [], started: false, done: false,
     cars: C.cars.map(c => ({ trig: c[0], ahead: c[1], v: c[2], on: false, gone: false, s: 0, lat: 0, side: c[2] > 0 ? -1 : 1, passed: false, small: frame(c[0] + c[1]).half < 4 })),
     cones: C.cones.flatMap(([cs, a, b, n]) => Array.from({ length: n }, (_, i) => ({ s: cs + i * 2.2, lat: (a + (b - a) * i / (n - 1)) * frame(cs + i * 2.2).half / 4.6, hit: false, passed: false }))),
@@ -64,23 +64,26 @@ export function step(r, inp, P, dt, emit = () => {}) {
   const alone = P.noAssist || entering(r); r.aid = alone ? 0 : Math.min(1, r.aid + dt * 1.5);      // 入り切ったあとも、じわっと戻す
   const aid = key => P[key] * r.aid;
 
+  // 空中で押したスライドはアクションになる。着地後も、いちど離すまで滑らない
+  const wantSlide = trick(r, inp, steer, P, dt, emit);
+
   // ---- スライド ----
   const v = Math.max(r.v, 0.1), maxB = P.slideAngle * Math.PI / 180;
   // 傾け続けると hold がたまり、1でスライドに移る。戻すと回復し、スライドも終わる
-  if (r.slip && (inp.slide || steer * r.slideDir < 0.3 || r.v < P.slideMin)) { r.slip = false; r.hold = 0.3; }
+  if (r.slip && (wantSlide || steer * r.slideDir < 0.3 || r.v < P.slideMin)) { r.slip = false; r.hold = 0.3; }
   const press = Math.max(0, Math.abs(steer) - 0.35) / 0.65;
   if (press > 0 && Math.sign(steer) !== r.holdDir) { r.holdDir = Math.sign(steer); r.hold *= 0.4; }      // 切り返せばほぼ仕切り直し
   if (r.sliding || r.air > 0) r.hold = r.slip ? 1 : Math.max(0, r.hold - dt * 4);
   else if (press > 0 && steer * r.lean > 0 && r.v > P.slipMin && P.slipTime < 5) r.hold = Math.min(1, r.hold + press * dt / P.slipTime);
   else r.hold = Math.max(0, r.hold - dt * P.slipRecover / P.slipTime);
-  if (r.hold >= 1 && !r.slip && !r.sliding && !inp.slide) {
+  if (r.hold >= 1 && !r.slip && !r.sliding && !wantSlide) {
     r.slip = r.sliding = true; r.slideDir = Math.sign(steer); r.wobble = Math.min(0.8, r.wobble + P.slipWobble); emit('slip');
   }
-  if (inp.slide && !r.sliding && r.v > P.slideMin) {
+  if (wantSlide && !r.sliding && r.v > P.slideMin) {
     r.sliding = true; r.slideDir = Math.abs(steer) > 0.15 ? Math.sign(steer) : Math.abs(r.lean) > 0.1 ? Math.sign(r.lean) : alone ? r.slideDir : f.k < 0 ? -1 : 1;
     emit('slide');
   }
-  if (r.sliding && (!(inp.slide || r.slip) || r.v < P.slideMin * 0.6)) r.sliding = false;
+  if (r.sliding && (!(wantSlide || r.slip) || r.v < P.slideMin * 0.6)) r.sliding = false;
   let turn = 0;                               // 右向きの旋回速度 rad/s
   if (r.sliding) {
     const s = steer * r.slideDir;             // 進行と逆へ切ると角度が浅くなり、そのまま逆スライドへ振り返せる
@@ -164,12 +167,31 @@ function fork(r, emit) {
   const from = r.idx; locate(r.x, r.z, b.j, r.f); r.s = r.f.s; r.lat = r.f.lat; r.idx = r.f.i; r.p = progress(r.s);
   const c = from < track.n && cutAt(r.idx); if (c && r.idx - c.a < 40) { r.cuts++; emit('cut'); }
 }
+/** 空中アクション。スライド = 板を回す / 画面をタップ・左右キー = 板をつかんで裏を見せる。押した瞬間だけ反応する */
+const FLIP = 0.42;
+function trick(r, inp, steer, P, dt, emit) {
+  const was = r.tryIn, dir = steer > 0.35 ? 1 : steer < -0.35 ? -1 : 0, slide = inp.slide && !was.slide, tap = dir && dir !== was.dir; r.tryIn = { slide: !!inp.slide, dir };
+  if (!inp.slide) r.held = false;
+  if (r.air > 0) {
+    const t = r.trick, d = dir || (r.lean < 0 ? -1 : 1); if (slide) r.held = true;
+    if ((slide || tap) && (!t || (t.kind === 'flip' && t.t >= FLIP) || (slide && t.kind === 'grab' && t.t < 0.2))) {      // 指をずらす途中の「つかむ」は「回す」に変えられる
+      if (!t) r.vy += P.trickPop; r.trick = { kind: slide ? 'flip' : 'grab', dir: d, t: 0, u: 0, n: t && t.kind === 'flip' ? t.n + 1 : 1 }; emit('trick', r.trick.kind);
+    }
+    if (r.trick) { r.trick.t += dt; r.trick.u = Math.min(1, r.trick.t / FLIP); }
+  }
+  return inp.slide && !r.held;
+}
+function landTrick(r, P, emit) {
+  const t = r.trick; r.trick = null; if (!t) return;
+  if (t.kind === 'flip' && t.u < 0.65) { r.wobble = Math.min(0.85, r.wobble + P.trickFail); emit('trickMiss'); return; }
+  r.tricks++; r.flow = Math.min(1, r.flow + P.trickFlow * t.n); emit('trickOk', t);
+}
 /** 段差で飛び出し、落ちてくる路面に追いつくまで空中にいる */
 function jump(r, P, dt, s0, g0, emit) {
   const ground = rideY(r);
   if (r.air > 0) {
     r.vy -= G * P.jumpGravity * dt; r.y += r.vy * dt; r.airT += dt; r.air = r.y - ground;
-    if (r.air <= 0) { r.air = 0; r.land = 1; r.wobble = Math.min(0.85, r.wobble + P.landWobble * (1 + 2 * Math.abs(Math.sin(r.beta)))); emit('land', r.airT); }
+    if (r.air <= 0) { r.air = 0; r.land = 1; landTrick(r, P, emit); r.wobble = Math.min(0.85, r.wobble + P.landWobble * (1 + 2 * Math.abs(Math.sin(r.beta)))); emit('land', r.airT); }
     return;
   }
   for (const [s, h] of track.jumps) if (s0 < s && r.s >= s && r.s - s0 < 20 && r.v > 4) {
@@ -186,7 +208,7 @@ function shift(r, lat) {
 }
 function crash(r, P, emit, why) {
   if (P.invincible || r.safe > 0 || r.done) { r.wobble = Math.min(r.wobble, 0.5); return false; }
-  r.mode = 'bail'; r.bail = 0; r.misses++; r.flow = 0; r.sliding = false; r.wobble = 0; emit('bail', why); return true;
+  r.mode = 'bail'; r.trick = null; r.bail = 0; r.misses++; r.flow = 0; r.sliding = false; r.wobble = 0; emit('bail', why); return true;
 }
 function traffic(r, P, dt, emit) {
   if (P.traffic) for (const c of r.cars) {
