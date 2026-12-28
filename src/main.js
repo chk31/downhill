@@ -112,7 +112,7 @@ async function boot() {
   function tick(now) {
     requestAnimationFrame(tick); const raw = (now - last) / 1000; last = now; let dt = Math.min(0.05, Math.max(0, raw));
     if (raw < 0.2) { slow = raw > 0.024 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && dpr > 0.8) { dpr = Math.max(0.75, dpr * 0.8); slow = 0; resize(); } }      // 重い端末では解像度を下げる
-    const inp = readInput(); if (inp.start) state === 'ride' && !r.done ? setPause(!paused) : start(); if (paused) dt = 0;
+    const inp = readInput(r.slip); if (inp.start) state === 'ride' && !r.done ? setPause(!paused) : start(); if (paused) dt = 0;
     dt *= state === 'title' ? 0.85 : P.timeScale;
     const BP = state === 'title' || r.done ? { ...P, noAssist: 0 } : P;      // デモ走行は補助つきのまま
     if (dt > 0) { const n = Math.ceil(dt / (1 / 120)); for (let i = 0; i < n; i++) { const auto = state === 'title' || r.done, q = auto ? botInput(r, BP) : inp; if (r.done) { q.tuck = 0; q.brake = r.v > 3 ? 1 : 0; q.slide = false; if (r.s > track.len - 45) { q.brake = 1; r.v *= Math.exp(-5 * dt / n); } } step(r, q, BP, dt / n, emit); }
