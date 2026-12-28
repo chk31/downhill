@@ -17,11 +17,12 @@ function run(P, hz, input = botInput) {
   while (!r.done && t < 400) { step(r, input(r, P), P, 1 / hz, (e, v) => { log[e] = (log[e] || 0) + 1; if (e === 'bail' || e === 'scrape') why.push(`${v}@${r.s | 0}`); }); t += 1 / hz; sum += r.v / hz; if (!isFinite(r.x + r.v + r.dir)) break; }
   return { done: r.done, time: +r.time.toFixed(2), top: +(r.top * 3.6).toFixed(0), avg: +(sum / t * 3.6).toFixed(0), misses: r.misses, flow: +r.flow.toFixed(2), log, why };
 }
-const a = run(DEFAULTS, 120), b = run(DEFAULTS, 240);
+const BOT = { ...DEFAULTS, noAssist: 0 };      // ボットは補助つき前提。ゲーム内のデモ走行と同じ条件
+const a = run(BOT, 120), b = run(BOT, 240);
 console.log(JSON.stringify(a)); 
 check(a.done && a.misses === 0, `ボットがノーミス完走 ${a.time}s 最高${a.top}km/h`);
 check(Math.abs(a.time - b.time) < 3, `刻み幅に依存しない (120Hz ${a.time}s / 240Hz ${b.time}s)`);
-const tuckOnly = run({ ...DEFAULTS, slipTime: 5 }, 120, (r, P) => ({ ...botInput(r, P), slide: false, brake: 0, tuck: 1 }));
+const tuckOnly = run({ ...BOT, slipTime: 5 }, 120, (r, P) => ({ ...botInput(r, P), slide: false, brake: 0, tuck: 1 }));
 console.log('常にタック:', JSON.stringify(tuckOnly)); check(tuckOnly.misses > 0, '減速しないと転倒する');
 const SLIP = { ...DEFAULTS, traffic: 0, obstacles: 0 };      // 傾け続けて滑る設定
 for (const P of [SLIP, { ...SLIP, slipTime: 5 }]) { let t = 0, at = 0; const i = T.k.slice(0, T.n - 100).findIndex((k, i) => i > 60 && k > 0.008), r = newRun(i * DS, 15); for (; t < 1 && !at; t += 1 / 120) step(r, { steer: 1, tuck: 0, brake: 0, slide: false }, P, 1 / 120, e => { if (e === 'slip') at = t; });
@@ -38,7 +39,7 @@ const idle = run(DEFAULTS, 120, () => ({ steer: 0, tuck: 0, brake: 0, slide: fal
 }
 if (T.cuts.length) {
   for (const c of T.cuts) console.log(`近道 ${c.F * 2}→${c.M * 2}m: ${(c.M - c.F) * 2}m が ${(c.b - c.a) * 2}m  最大勾配 ${(c.max * 100).toFixed(0)}%  最小半径 ${(1 / Math.max(...T.k.slice(c.a, c.b).map(Math.abs))).toFixed(0)}m  分岐 ${c.decide}`);
-  const s = run(DEFAULTS, 120, (r, P) => botInput(r, P, true)); console.log('近道:', JSON.stringify(s));
+  const s = run(BOT, 120, (r, P) => botInput(r, P, true)); console.log('近道:', JSON.stringify(s));
   let dy = 0, dd = 0, n = 0; const P = { ...DEFAULTS, noAssist: 1, traffic: 0, obstacles: 0 };      // 乗り換えの瞬間に、道へ吸い付かない
   for (const c of T.cuts) for (const v of [14, 18, 22]) { const r = newRun(c.F * DS - 6, v); for (let t = 0, on = 0; t < 6 && !on && r.mode === 'ride'; t += 1 / 120) { const y = rideY(r), d = r.dir; step(r, { steer: 0, tuck: 0, brake: 0, slide: false }, P, 1 / 120, e => { if (e === 'cut') on = 1; }); if (on) { n++; dy = Math.max(dy, Math.abs(rideY(r) - y)); dd = Math.max(dd, Math.abs(r.dir - d)); } } }
   check(n > 0 && dy < 0.15 && dd < 0.02, `裏道に乗り換えても高さと向きが飛ばない (${n}回 最大 ${(dy * 100).toFixed(0)}cm ${(dd * 57.3).toFixed(1)}°)`);
