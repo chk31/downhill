@@ -60,6 +60,9 @@ export function step(r, inp, P, dt, emit = () => {}) {
   r.tuck += ((r.sliding || pushing || inp.brake > 0.3 ? 0 : inp.tuck) - r.tuck) * ease(P.tuckRate, dt);
   r.lean += (steer - r.lean) * ease(Math.abs(steer) > Math.abs(r.lean) || steer * r.lean < 0 ? P.leanRate : P.leanReturn, dt);
 
+  // 裏道へ入るところでは、道なりの補助を本線側にも裏道側にも効かせない
+  const alone = P.noAssist || entering(r), aid = key => alone ? 0 : P[key];
+
   // ---- スライド ----
   const v = Math.max(r.v, 0.1), maxB = P.slideAngle * Math.PI / 180;
   // 傾け続けると hold がたまり、1でスライドに移る。戻すと回復し、スライドも終わる
@@ -73,7 +76,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
     r.slip = r.sliding = true; r.slideDir = Math.sign(steer); r.wobble = Math.min(0.8, r.wobble + P.slipWobble); emit('slip');
   }
   if (inp.slide && !r.sliding && r.v > P.slideMin) {
-    r.sliding = true; r.slideDir = Math.abs(steer) > 0.15 ? Math.sign(steer) : Math.abs(r.lean) > 0.1 ? Math.sign(r.lean) : P.noAssist ? r.slideDir : f.k < 0 ? -1 : 1;
+    r.sliding = true; r.slideDir = Math.abs(steer) > 0.15 ? Math.sign(steer) : Math.abs(r.lean) > 0.1 ? Math.sign(r.lean) : alone ? r.slideDir : f.k < 0 ? -1 : 1;
     emit('slide');
   }
   if (r.sliding && (!(inp.slide || r.slip) || r.v < P.slideMin * 0.6)) r.sliding = false;
@@ -94,17 +97,17 @@ export function step(r, inp, P, dt, emit = () => {}) {
   const gripA = gripAt(f, P) * (r.stair ? P.stairGrip : 1) * (1 - r.tuck * (1 - P.tuckGrip)) * (r.sliding ? 0.5 : 1);
   const rel = -(r.dir - f.h);                 // 道に対する向き（右+）
   const carve = r.lean * Math.min(P.turnRate * Math.min(1, v / 3), gripA / v);
-  const guide = follow(P, 'assist') * f.k * r.v * Math.max(0, Math.cos(rel));
+  const guide = aid('assist') * f.k * r.v * Math.max(0, Math.cos(rel));
   const cap = P.slideTurn * (r.slip ? P.slipTurn : 1) * Math.abs(sb) / Math.max(v, 4);
   if (r.sliding) {
     // 補助: 左右入力を「道に対する向き」として扱う。入力なしなら道なりに流れ、cap を超える速度では外へふくらむ
     const kv = f.k * r.v * Math.max(0, Math.cos(rel)), want = kv + (steer * P.slideSteer * Math.PI / 180 - rel) * 3.5;
     const toward = want * r.beta >= 0 ? cap : cap * 0.4;       // 板の向きと逆へは曲がりにくい
     const auto = clamp(want, -toward, toward), manual = carve + cap * Math.sign(sb) + guide;
-    const mix = follow(P, 'slideAssist') * (r.slip ? P.slipAssist : 1) * Math.min(1, Math.abs(sb) / 0.5);  // 板が横を向くにつれて補助へ移る
+    const mix = aid('slideAssist') * (r.slip ? P.slipAssist : 1) * Math.min(1, Math.abs(sb) / 0.5);  // 板が横を向くにつれて補助へ移る
     turn = manual + (auto - manual) * mix;
-  } else turn = carve + cap * Math.sign(sb) * (1 - follow(P, 'slideAssist')) + guide;
-  if (flying) turn = turn * P.airControl + (P.noAssist ? 0 : f.k * r.v * (1 - P.airControl));      // 空中では道なりに流れる
+  } else turn = carve + cap * Math.sign(sb) * (1 - aid('slideAssist')) + guide;
+  if (flying) turn = turn * P.airControl + (alone ? 0 : f.k * r.v * (1 - P.airControl));      // 空中では道なりに流れる
   r.dir -= turn * dt; r.latAcc = turn * r.v;
 
   // ---- 加減速 ----
@@ -131,12 +134,13 @@ export function step(r, inp, P, dt, emit = () => {}) {
   // ---- レール・壁 ----
   const side = Math.sign(r.lat) || 1, lim = limit(r.idx, side);
   if (Math.abs(r.lat) > lim) {
-    const rl = -(r.dir - r.f.h), vn = r.v * Math.sin(rl) * side;
+    const o = r.idx < track.n && sideType(r.idx, side) === 'f' && track.sep[r.idx], wh = o ? track.h[o[1]] : r.f.h;      // 分かれ目の外壁は裏道に沿っている
+    const rl = -(r.dir - wh), vn = r.v * Math.sin(rl) * side;
     const type = sideType(r.idx, side), open = type === 'o' || type === 'v', W = track.course.words;
     shift(r, side * (lim - 0.03));
     if (vn > P.crashSpeed || open) { if (crash(r, P, emit, type === 'v' ? '落下' : open ? 'コースアウト' : W[type] || W.r)) { r.fall = type === 'v'; return; } }
     if (vn > 0) {
-      r.dir = r.f.h + rl * 0.35 * (Math.abs(rl) < 1.5 ? 1 : 0); r.v *= 1 - P.scrape;
+      r.dir = wh + rl * 0.35 * (Math.abs(rl) < 1.5 ? 1 : 0); r.v *= 1 - P.scrape;
       r.wobble = Math.min(0.8, r.wobble + 0.2); if (r.flow > 0.02 || vn > 1) emit('scrape', side); r.flow = 0;
     }
   }
@@ -149,15 +153,16 @@ export function step(r, inp, P, dt, emit = () => {}) {
   if (!r.done && r.p >= track.finish) { r.done = true; emit('finish'); }
 }
 
-/** 分かれ目を通過した瞬間に、近い側の道へ乗り換える。合流は locate が自動で本線に戻す */
+/** 裏道へ入る途中か。本線の路面から裏道側へ出てから、2本の道が離れきるまで */
+function entering(r) {
+  if (r.idx < track.n) return Math.abs(r.lat) > track.half[r.idx] && sideType(r.idx, Math.sign(r.lat) || 1) === 'f';
+  const c = cutAt(r.idx); return !!c && r.idx - c.a < 40 && !!track.sep[r.idx];
+}
+/** 分かれ目を通過した瞬間に裏道の路面に乗っていれば乗り換える。合流は locate が自動で本線に戻す */
 function enter(r, j, emit) { locate(r.x, r.z, j, r.f); r.s = r.f.s; r.lat = r.f.lat; r.idx = r.f.i; r.p = progress(r.s); r.cuts++; emit('cut'); }
 function fork(r, s0, emit) {
-  // 近道の外壁に触れたら、もう近道側にいる。壁との角度は近道の向きで測る
-  if (r.idx < track.n && sideType(r.idx, r.lat < 0 ? -1 : 1) === 'f' && Math.abs(r.lat) > limit(r.idx, r.lat)) {
-    const o = track.sep[r.idx]; if (o && o[1] >= track.n && Math.abs(o[2] ?? 0) > 2) return enter(r, o[1], emit);
-  }
   for (const c of track.cuts) if (s0 < c.decide && r.s >= c.decide) {
-    const [, j, l] = track.sep[c.decide / 2]; if (r.lat * c.side < Math.abs(l) - track.half[j] - 0.3) continue;
+    const [, j, l] = track.sep[c.decide / 2]; if (r.lat * c.side < Math.abs(l) - track.half[j]) continue;
     return enter(r, j, emit);
   }
 }
