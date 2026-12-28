@@ -25,7 +25,7 @@ async function boot() {
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, 0.15, 9000); cam.rotation.order = 'YXZ';
   gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap;
   let saved = 'toge'; try { saved = localStorage.getItem('downhill.course') || saved; } catch { /* 保存なし */ }
-  let course = setCourse(saved), world = buildScene(scene, coarse ? 1024 : 2048);
+  let course = setCourse(saved), world = buildScene(scene, 2048);
   const rider = new Rider(scene), fx = new Fx(scene);
   let dpr = Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2);
   const resize = () => { const w = el('stage').clientWidth, h = el('stage').clientHeight; gl.setPixelRatio(dpr); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
@@ -46,7 +46,7 @@ async function boot() {
   let busy = false, deckUI = null;
   function select(id) {
     if (id === course.id || busy) return; busy = true; body.classList.add('loading');
-    setTimeout(() => { course = setCourse(id); world = buildScene(scene, coarse ? 1024 : 2048); best = loadBest(id); r = newRun(START + 40, 16); fx.setCourse(r); snap = true; busy = false; body.classList.remove('loading'); cards(); document.querySelector(`#courses [data-id="${id}"]`)?.focus({ preventScroll: true }); try { localStorage.setItem('downhill.course', id); } catch { /* 保存不可 */ } }, 60);
+    setTimeout(() => { course = setCourse(id); world = buildScene(scene, 2048); best = loadBest(id); r = newRun(START + 40, 16); fx.setCourse(r); snap = true; busy = false; body.classList.remove('loading'); cards(); document.querySelector(`#courses [data-id="${id}"]`)?.focus({ preventScroll: true }); try { localStorage.setItem('downhill.course', id); } catch { /* 保存不可 */ } }, 60);
   }
   function title() { setPause(false); stopCoach(false); show('title'); demo(); cards(); }
   const setPause = v => { paused = v && state === 'ride'; el('pause').hidden = !paused; if (paused) el('b-resume').focus(); };

@@ -107,8 +107,8 @@ let IM = {};
 export function place(kind, x, y, z, s = 1, ry = rnd() * 6.28, sy = s) {
   const c = Math.floor(z / 220); (IM[kind + '|' + c] ??= []).push([x, y, z, s, ry, sy]);
 }
-export function blob(b, r, x, y, z, cols, sq = 0.85, detail = 1) {
-  const g = new THREE.IcosahedronGeometry(r, detail), a = g.attributes.position, v = V();
+export function blob(b, r, x, y, z, cols, sq = 0.85, detail = 1, turn = 0) {      // turn: 近くに並べる玉の向きをばらし、面どうしがかみ合ってギザギザに見えるのを防ぐ
+  const g = new THREE.IcosahedronGeometry(r, detail); if (turn) g.rotateX(turn * 5).rotateY(turn * 11); const a = g.attributes.position, v = V();
   for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); const k = 0.82 + 0.36 * hash(Math.round(v.x * 40), Math.round(v.y * 40 + v.z * 90)); a.setXYZ(i, v.x * k + x, v.y * k * sq + y, v.z * k + z); }
   for (let i = 0; i < a.count; i += 3) { const p = [0, 1, 2].map(q => V().fromBufferAttribute(a, i + q)); b.tri(...p, C(cols[(hash(i, r) * cols.length) | 0])); }
 }
