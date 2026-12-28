@@ -1,6 +1,6 @@
 // 汐見峠ルート2: 紅葉の旧道。水平な石垣・茶畑・家を段々に置いて、坂の傾きを見せる
 import * as THREE from '../lib/three.module.min.js';
-import { track as T, START } from './track.js';
+import { track as T, START, locate, groundAt } from './track.js';
 import { Builder, vmat, reseed, rnd, rr, C, V, hash, makeTerrain, terrainMeshes, groundY, place, blob, flushInstances, banner, atmosphere, clouds, water, kinds, farHills } from './world.js';
 import { at, basis, yaw, Strip, clear, markMat } from './ribbon.js';
 
@@ -62,10 +62,15 @@ export function path(st, a, b, cut, look = {}) {
   st.close(); void wood;
 }
 export function gore(root, GRASS = GRASS0) {                        // 本線と近道のあいだの三角地
-  const b = new Builder();
-  for (const c of T.cuts) for (const [lo, hi, d] of [[c.F, c.F + 30, 1], [c.M - 30, c.M, 1]]) for (let i = lo; i < hi; i += d) {
-    const p = T.sep[i], q = T.sep[i + 1]; if (!p || !q || Math.abs(q[1] - p[1]) > 4) continue; const l = Math.abs(p[0]), W = T.half[i] + T.edge[i], w = c.half + c.edge; if (l < W + w - 0.3 || l > W + w + 9) continue;
-    const s = Math.sign(p[0]), s2 = Math.sign(q[0]) || s; b.quad(at(i, s * W, -0.03), at(i + 1, s * W, -0.03), at(q[1], -s2 * w, -0.08), at(p[1], -s * w, -0.08), pick(GRASS, i, 3));
+  const b = new Builder(), K = 8, tmp = {};
+  for (const c of T.cuts) for (const [lo, hi] of [[c.a, c.a + 45], [c.b - 45, c.b]]) {      // 裏道のふちから本線のふちまで。高さは走る計算と同じものを使う
+    let prev = null; for (let i = lo; i <= hi; i++) {
+      const zone = i => T.sep[i] && i >= c.a && i <= c.b ? /[fg]/.test(T.left[i]) ? -1 : /[fg]/.test(T.right[i]) ? 1 : 0 : 0, m = [i, i - 1, i + 1].find(zone), s = m === undefined ? 0 : zone(m), w = T.half[i] + T.edge[i]; if (!s) { prev = null; continue; }      // 前後1つ余分に張って、道の草地とすき間を作らない
+      const on = l => { const p = at(i, s * l, 0), f = locate(p.x, p.z, T.sep[m][1], tmp); return Math.abs(f.lat) <= f.half + f.edge; }; let D = 0; while (D < 14 && !on(w + D)) D += 0.2;
+      const row = []; for (let k = 0; k <= K; k++) { const p = at(i, s * (w + D * k / K), 0); p.y = groundAt(p.x, p.z, i) - 0.03; row.push(p); }
+      if (D >= 14) { const p = row[K].clone(); p.y -= 3; row.push(p); } else row.push(row[K].clone());
+      if (prev) for (let k = 0; k <= K; k++) b.quad(prev[k], row[k], row[k + 1], prev[k + 1], pick(GRASS, (i >> 1) + k, 3)); prev = row;
+    }
   }
   const m = new THREE.Mesh(b.geometry(), vmat); m.receiveShadow = true; root.add(m);
 }

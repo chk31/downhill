@@ -35,9 +35,18 @@ function addCuts(T, A, SEG) {
     for (let i = 0, j = 0; i <= nb; i++) { const s = len * i / nb; while (j < N - 1 && acc[j + 1] < s) j++; const f = (s - acc[j]) / (acc[j + 1] - acc[j]); q.x[i] = P[j][0] + (P[j + 1][0] - P[j][0]) * f; q.z[i] = P[j][1] + (P[j + 1][1] - P[j][1]) * f; q.half[i] = c.half; q.edge[i] = c.edge; const u = i / nb; q.stair[i] = c.stair && u >= c.stair[0] && u < c.stair[1] ? 1 : 0; }
     q.h[0] = h0; for (let i = 1; i <= nb; i++) { const a = Math.max(0, i - 1), b = Math.min(nb, i + 1); let g = Math.atan2(q.x[b] - q.x[a], q.z[b] - q.z[a]); while (g - q.h[i - 1] > Math.PI) g -= 2 * Math.PI; while (g - q.h[i - 1] < -Math.PI) g += 2 * Math.PI; q.h[i] = g; }
     q.h[nb] = h1; for (let i = 1; i < nb; i++) q.k[i] = -(q.h[i + 1] - q.h[i - 1]) / (2 * DS); blur(q.k, 1);
-    // 高さ: 入口と出口の近くは本線と同じ勾配、残りの落差を中央で一気に下る
-    const W = 11, js = c.jumps.map(([u, h]) => [Math.round(u * nb), h]); const gs = i => i < W ? A.grade[F + i] : i > nb - W ? A.grade[M - (nb - i)] : null, bump = i => { const t = (i - W) / (nb - 2 * W); return t <= 0 || t >= 1 ? 0 : Math.min(1, Math.min(t, 1 - t) * 8); }; let known = 0, sum = 0; const g0 = A.grade[F + W], g1 = A.grade[M - W];
-    for (let i = 1; i <= nb; i++) { const g = gs(i) ?? g0 + (g1 - g0) * (i - W) / (nb - 2 * W); q.grade[i] = g; known += g * DS; sum += bump(i) * DS; }
+    // 高さ: 本線と離れきるまでは本線の路面の延長に乗せ、残りの落差を中央で下る。先に下り始めると、入った瞬間に沈んで見える
+    const js = c.jumps.map(([u, h]) => [Math.round(u * nb), h]), room = 2 * c.half + 2 * c.edge + 1.5;
+    const level = (i, lo, hi) => {                     // 本線の路面を横へ延ばした高さと、すき間
+      let bd = 1e18, m = lo; for (let j = lo; j <= hi; j++) { const d = (A.x[j] - q.x[i]) ** 2 + (A.z[j] - q.z[i]) ** 2; if (d < bd) { bd = d; m = j; } }
+      const dx = q.x[i] - A.x[m], dz = q.z[i] - A.z[m], al = dx * Math.sin(A.h[m]) + dz * Math.cos(A.h[m]), lat = -dx * Math.cos(A.h[m]) + dz * Math.sin(A.h[m]), w = A.half[m] + A.edge[m];
+      return { y: A.y[m] - al * A.grade[m] - Math.max(-w, Math.min(w, lat)) * A.bank[m], out: Math.abs(lat) - w };
+    };
+    const LV = []; let W0 = 8, W1 = 8;
+    for (let i = 0; i < 45; i++) { const l = LV[i] = level(i, F, F + 60); if (l.out < room) W0 = Math.max(W0, i); else break; }
+    for (let i = 0; i < 45; i++) { const l = LV[nb - i] = level(nb - i, M - 60, M); if (l.out < room) W1 = Math.max(W1, i); else break; }
+    const gs = i => i <= W0 ? (LV[i - 1].y - LV[i].y) / DS : i > nb - W1 ? (LV[i - 1].y - LV[i].y) / DS : null, bump = i => { const t = (i - W0) / (nb - W0 - W1); return t <= 0 || t >= 1 ? 0 : Math.min(1, Math.min(t, 1 - t) * 8); }; let known = 0, sum = 0; const g0 = gs(W0), g1 = gs(nb - W1 + 1), W = W1;
+    for (let i = 1; i <= nb; i++) { const g = gs(i) ?? g0 + (g1 - g0) * (i - W0) / (nb - W0 - W1); q.grade[i] = g; known += g * DS; sum += bump(i) * DS; }
     const X = (A.y[F] - A.y[M] - known - js.reduce((a, j) => a + j[1], 0)) / sum; q.grade[0] = A.grade[F]; for (let i = 1; i <= nb; i++) q.grade[i] += bump(i) * X;
     for (const [j] of js) for (let i = Math.max(1, j - 3); i <= j; i++) { const cut = q.grade[i] * 0.65, to = Math.min(nb - W, i + 6); q.grade[i] -= cut; q.grade[to] += cut; }      // 踏み切りは平らに
     q.y[0] = A.y[F]; for (let i = 1; i <= nb; i++) { q.y[i] = q.y[i - 1] - q.grade[i] * DS; for (const [j, h] of js) if (i === j + 1) q.y[i] -= h; }
@@ -139,12 +148,16 @@ export function overrun(r) {
   if (t !== 'f' && t !== 'g') return { gone: Math.abs(r.lat) - limit(r.idx, s), type: t, h: r.f.h };
   const b = beside(r); return b ? { gone: b.lat * s - limit(b.j, s), type: sideType(b.j, s), h: b.f.h } : { gone: -1, type: t, h: r.f.h };
 }
-/** 足もとの高さ。分かれ目では2本の道の間をなめらかにつなぐ */
+const shoulder = e => e <= 0 ? 0 : -0.16 * e;
+/** 足もとの高さ。分かれ目では、裏道の高さの地面を本線のきわまで広げ、本線の路肩の外 3m で坂にしてつなぐ。gore の描画もこれを使う */
 export function rideY(r) {
-  const y = surfaceY(r.f, r.lat), b = beside(r); if (!b) return y;
-  // 路肩は自分の道の高さのまま。すき間が狭いうちは路肩も縮める
-  const g = b.own + b.other, e = track.edge[r.idx], e2 = track.edge[b.j], q = Math.max(0, Math.min(1, (g - 1) / (e + e2))), w = Math.max(0, Math.min(1, (b.own - e * q) / Math.max(0.8, g - (e + e2) * q))); return y + (surfaceY(b.f, b.lat) - y) * w * w * (3 - 2 * w);
+  const b = beside(r); if (!b) return surfaceY(r.f, r.lat);
+  const main = r.idx < track.n, mf = main ? r.f : b.f, ml = main ? r.lat : b.lat, cf = main ? b.f : r.f, cl = main ? b.lat : r.lat, wm = mf.half + mf.edge, wc = cf.half + cf.edge, dm = Math.max(0, Math.abs(ml) - wm), dc = Math.max(0, Math.abs(cl) - wc);
+  const c = cutAt(cf.i), open = c && (cl > 0 ? c.right : c.left) === 'o', ym = mf.y - Math.max(-wm, Math.min(wm, ml)) * mf.bank, yc = cf.y - cl * cf.bank + (open ? shoulder(Math.min(dc, track.open - cf.edge)) : 0);
+  const w = Math.min(1, dm / Math.max(1, Math.min(3, dm + dc))); return ym + (yc - ym) * w * w * (3 - 2 * w);
 }
+/** 任意の点の地面の高さ。idx は近くの番号 */
+export function groundAt(x, z, idx) { const f = locate(x, z, idx, {}); return rideY({ x, z, idx: f.i, lat: f.lat, f }); }
 
 export function toWorld(s, lat, o = {}) {
   const f = frame(s); o.x = f.x - Math.cos(f.h) * lat; o.z = f.z + Math.sin(f.h) * lat; o.y = surfaceY(f, lat); o.h = f.h; o.f = f;
