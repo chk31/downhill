@@ -32,7 +32,7 @@ let shown = '', lit = 0;
 function paintTouch(t) {
   const key = [t.steer.toFixed(2), t.slide, t.brake, P.touchZone].join(); if (key === shown) return; shown = key;
   if (!t.slide || !lit || t.steer * lit < -0.7) lit = Math.sign(t.steer);      // 浅くしただけでは逆スライドにならないので、光る側も変えない
-  const z = document.getElementById('touch'); z.style.setProperty('--zone', P.touchZone * 100 + '%'); z.style.setProperty('--tilt', t.steer.toFixed(2)); z.classList.toggle('sliding', t.slide);
+  const z = document.getElementById('touch'); z.style.setProperty('--zone', P.touchZone * 100 + '%');
   for (const [id, side] of [['L', -1], ['R', 1]]) { const on = lit === side || t.brake; document.getElementById('lean' + id).classList.toggle('on', !!on && !t.slide); document.getElementById('slide' + id).classList.toggle('on', on && t.slide); }
 }
 const pads = () => { try { return navigator.getGamepads?.() || []; } catch { return []; } };
