@@ -18,7 +18,7 @@
     <h1>ダウンヒル</h1>
     <div id="courses" role="group" aria-label="コース"></div>
     <p class="lead" id="lead"></p>
-    <div class="go"><button id="b-start" class="main">走る</button></div>
+    <div class="go"><button id="b-start" class="main">走る</button><button id="b-lesson">操作の説明つきで走る</button></div>
     <dl class="keys">
       <div><dt>← →</dt><dd>曲がる。傾け続けるとスライドに移る</dd></div>
       <div><dt>↑</dt><dd>タックで加速。曲がりにくくなる</dd></div>
@@ -34,6 +34,8 @@
     <div class="top"><b id="time">0:00.00</b><span id="split"></span></div>
     <div id="prog" aria-hidden="true"><i></i></div>
     <p id="msg" role="status"></p>
+    <div id="coach" hidden><p id="coach-text" aria-live="polite"></p><button id="coach-skip">飛ばす</button><i><em id="coach-bar"></em></i></div>
+    <i id="finger" aria-hidden="true"></i>
     <div class="wob"><span>ふらつき</span><i><em id="wob"></em></i></div>
     <div class="spd"><p><b id="speed">0</b><span>km/h</span></p><div class="flow"><span>FLOW</span><i><em id="flow"></em></i></div><span id="miss">ノーミス</span></div>
     <button id="b-pause" aria-label="一時停止"><i></i><i></i></button>

@@ -20,6 +20,10 @@ const blur = (a, r) => {        // 移動平均2回。クロソイド風に曲�
 
 // ---- 分岐。近道は本線と同じ配列の後ろに置く。番号の並びが違うだけで、物理も描画も同じ関数で扱える
 const PAD = 200;
+/** 裏道の左右の切り返し。weave = [[割合, 振れ幅m（右+）]…] をなめらかに結ぶ。同じ振れ幅が続く所は直線。両端は合流のため曲げない */
+const weave = (c, t) => {
+  let a = [0, 0]; for (const b of [...c.weave, [1, 0]]) { if (t < b[0]) { const u = (t - a[0]) / (b[0] - a[0]); return a[1] + (b[1] - a[1]) * (1 - Math.cos(Math.PI * u)) / 2; } a = b; } return 0;
+};
 function addCuts(T, A, SEG) {
   T.open = T.course.open ?? OPEN; T.cuts = []; T.paths = [[0, T.n]]; T.jumps = [...(T.course.jumps || [])]; T.sep = {};
   const starts = [0]; SEG.forEach(g => starts.push(starts.at(-1) + g[0]));
@@ -27,7 +31,7 @@ function addCuts(T, A, SEG) {
     const F = Math.round((starts[c.rows[0]] - 10) / DS), M = Math.round((starts[c.rows[1] + 1] + 10) / DS), D = (M - F) * DS;
     const p0 = [A.x[F], A.z[F]], p1 = [A.x[M], A.z[M]], L0 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), m = L0 * 1.0, h0 = A.h[F], h1 = A.h[M], N = 400, P = [];
     for (let j = 0; j <= N; j++) {                     // 両端の向きに接する曲線 + うねり
-      const t = j / N, a = 2 * t ** 3 - 3 * t * t + 1, b = t ** 3 - 2 * t * t + t, d = 3 * t * t - 2 * t ** 3, e = t ** 3 - t * t, w = c.sway * Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t) ** 2, mh = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]);
+      const t = j / N, a = 2 * t ** 3 - 3 * t * t + 1, b = t ** 3 - 2 * t * t + t, d = 3 * t * t - 2 * t ** 3, e = t ** 3 - t * t, w = weave(c, t), mh = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]);
       P.push([a * p0[0] + b * m * Math.sin(h0) + d * p1[0] + e * m * Math.sin(h1) - Math.cos(mh) * w, a * p0[1] + b * m * Math.cos(h0) + d * p1[1] + e * m * Math.cos(h1) + Math.sin(mh) * w]);
     }
     let len = 0; const acc = [0]; for (let j = 1; j <= N; j++) acc.push(len += Math.hypot(P[j][0] - P[j - 1][0], P[j][1] - P[j - 1][1]));

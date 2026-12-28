@@ -10,6 +10,7 @@ import { Fx } from './fx.js';
 import { initAudio, updateAudio, sfx } from './audio.js';
 import { initInput, readInput } from './input.js';
 import { initTuner } from './tuner.js';
+import { coach, startCoach, stopCoach, coaching, learned } from './coach.js';
 
 const el = id => document.getElementById(id), body = document.body;
 const coarse = matchMedia('(pointer: coarse)').matches, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -45,10 +46,12 @@ async function boot() {
     if (id === course.id || busy) return; busy = true; body.classList.add('loading');
     setTimeout(() => { course = setCourse(id); world = buildScene(scene, coarse ? 1024 : 2048); best = loadBest(id); r = newRun(START + 40, 16); fx.setCourse(r); snap = true; busy = false; body.classList.remove('loading'); cards(); document.querySelector(`#courses [data-id="${id}"]`)?.focus({ preventScroll: true }); try { localStorage.setItem('downhill.course', id); } catch { /* 保存不可 */ } }, 60);
   }
-  function title() { setPause(false); show('title'); demo(); cards(); }
+  function title() { setPause(false); stopCoach(false); show('title'); demo(); cards(); }
   const setPause = v => { paused = v && state === 'ride'; el('pause').hidden = !paused; if (paused) el('b-resume').focus(); };
-  function start() { if (busy) return; initAudio(); r = newRun(); practice = false; fx.reset(); snap = true; setPause(false); el('split').textContent = best ? `ベスト ${fmt(best.time)}` : ''; show('ride'); document.activeElement?.blur(); }
-  function jump(q) { if (state !== 'ride') start(); setPause(false); const s = START + (track.finish - START) * q; r = newRun(s, 16); practice = true; r.splits = [0, 0, 0].slice(0, Math.floor(q * 4)); place(r, s, 16); fx.reset(); snap = true; el('split').textContent = '記録なし'; }
+  // 初めての人（記録も、説明を終えた印もない）には操作説明を出す。途中でやり直したら最初から
+  const novice = () => !learned() && !COURSES.some(c => loadBest(c.id));
+  function start(lesson) { if (busy) return; const teach = lesson === true || novice() || (state === 'ride' && coaching()); if (teach) startCoach(); else stopCoach(false); initAudio(); r = newRun(); practice = false; fx.reset(); snap = true; setPause(false); el('split').textContent = best ? `ベスト ${fmt(best.time)}` : ''; show('ride'); document.activeElement?.blur(); }
+  function jump(q) { if (state !== 'ride') start(); stopCoach(false); setPause(false); const s = START + (track.finish - START) * q; r = newRun(s, 16); practice = true; r.splits = [0, 0, 0].slice(0, Math.floor(q * 4)); place(r, s, 16); fx.reset(); snap = true; el('split').textContent = '記録なし'; }
   function finish() {
     const rec = !practice && r.started && (!best || r.time < best.time), old = best;
     if (rec) { best = { time: r.time, splits: r.splits, misses: r.misses }; try { localStorage.setItem(bestKey(course.id), JSON.stringify(best)); } catch { /* 保存不可 */ } }
@@ -76,7 +79,8 @@ async function boot() {
   });
   const clearBest = () => { best = null; try { localStorage.removeItem(bestKey(course.id)); } catch { /* 保存不可 */ } cards(); };
   tuner = initTuner({ jump, resize, clearBest }); let snap = true, kick = 0;
-  for (const id of ['b-start', 'b-again', 'b-restart']) el(id).onclick = start;
+  for (const id of ['b-start', 'b-again', 'b-restart']) el(id).onclick = () => start();
+  el('b-lesson').onclick = () => start(true); el('coach-skip').onclick = () => { stopCoach(true); el('coach-skip').blur(); };
   for (const id of ['b-title', 'b-select']) el(id).onclick = title;
   el('b-resume').onclick = () => { setPause(false); el('b-resume').blur(); }; el('open-tuner').onclick = () => tuner.toggle(); el('b-pause').onclick = () => setPause(!paused);
   document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
@@ -115,7 +119,7 @@ async function boot() {
     requestAnimationFrame(tick); const raw = (now - last) / 1000; last = now; let dt = Math.min(0.05, Math.max(0, raw));
     if (raw < 0.2) { slow = raw > 0.024 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && dpr > 0.8) { dpr = Math.max(0.75, dpr * 0.8); slow = 0; resize(); } }      // 重い端末では解像度を下げる
     const inp = readInput(r.slip); if (inp.start) state === 'ride' && !r.done ? setPause(!paused) : start(); if (paused) dt = 0;
-    dt *= state === 'title' ? 0.85 : P.timeScale;
+    dt *= state === 'title' ? 0.85 : P.timeScale; if (state === 'ride' && !paused && !r.done) dt *= coach(r, inp, Math.min(0.2, raw)); else if (r.done) stopCoach(false);
     const BP = state === 'title' || r.done ? { ...P, noAssist: 0 } : P;      // デモ走行は補助つきのまま
     if (dt > 0) { const n = Math.ceil(dt / (1 / 120)); for (let i = 0; i < n; i++) { const auto = state === 'title' || r.done, q = auto ? botInput(r, BP) : inp; if (r.done) { q.tuck = 0; q.brake = r.v > 3 ? 1 : 0; q.slide = false; if (r.s > track.len - 45) { q.brake = 1; r.v *= Math.exp(-5 * dt / n); } } step(r, q, BP, dt / n, emit); }
       if (state === 'title' && r.done) demo(); }
