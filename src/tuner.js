@@ -1,12 +1,13 @@
 // 開発パネル。params.js の定義から自動生成する
-import { GROUPS, DEFS, P, DEFAULTS, applyParams, changed, saveParams } from './params.js';
+import { GROUPS, DEFS, P, DEFAULTS, applyParams, changed, saveParams, exportText, parseText } from './params.js';
 const $ = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(t), p); e.append(...c); return e; };
 export function initTuner(api) {
   const panel = document.getElementById('tuner'), body = document.getElementById('tuner-body'), live = document.getElementById('live'), msg = document.getElementById('tuner-msg'), rows = {};
   const say = t => { msg.textContent = t; clearTimeout(say.t); say.t = setTimeout(() => msg.textContent = '', 3500); };
   const paint = k => { if (rows[k].box) { rows[k].box.checked = !!P[k]; rows[k].row.classList.toggle('mod', !!P[k]); return; } const { d, range, num, row } = rows[k], v = P[k]; range.value = v; if (document.activeElement !== num) num.value = +v.toFixed(5); range.style.setProperty('--p', (v - d[3]) / (d[4] - d[3]) * 100 + '%'); row.classList.toggle('mod', v !== d[2]); };
-  const all = () => DEFS.forEach(d => paint(d[0]));
-  const set = (k, v) => { if (v === '' || !isFinite(v)) return; applyParams({ [k]: +v }); paint(k); saveParams(); };
+  const exp = document.getElementById('p-export'), count = () => { exp.textContent = `書き出す（${Object.keys(changed()).length}）`; };
+  const all = () => { DEFS.forEach(d => paint(d[0])); count(); };
+  const set = (k, v) => { if (v === '' || !isFinite(v)) return; applyParams({ [k]: +v }); paint(k); count(); saveParams(); };
   GROUPS.forEach(([name, defs], gi) => {
     const det = $('details', { open: gi < 4 }, $('summary', { textContent: name }));
     for (const d of defs) {
@@ -16,14 +17,16 @@ export function initTuner(api) {
       }
       const [k, label, def, min, max, st, help] = d, range = $('input', { type: 'range', id: 'r-' + k, min, max, step: st }), num = $('input', { type: 'number', id: 'n-' + k, min, max, step: st, ariaLabel: label }), reset = $('button', { type: 'button', className: 'reset', textContent: '戻す', title: `初期値 ${def}`, ariaLabel: label + 'を初期値に戻す' });
       const row = $('div', { className: 'row' }, $('label', { htmlFor: 'r-' + k, textContent: label }), num, reset, range, $('small', { textContent: help ? `${help}（${k}）` : k }));
-      range.oninput = () => set(k, range.value); range.onpointerup = () => range.blur(); num.onkeydown = e => { if (e.key === 'Enter') num.blur(); }; num.oninput = () => set(k, num.value); num.onblur = () => paint(k); reset.onclick = () => { P[k] = def; paint(k); saveParams(); };
+      range.oninput = () => set(k, range.value); range.onpointerup = () => range.blur(); num.onkeydown = e => { if (e.key === 'Enter') num.blur(); }; num.oninput = () => set(k, num.value); num.onblur = () => paint(k); reset.onclick = () => { P[k] = def; paint(k); count(); saveParams(); };
       rows[k] = { d, range, num, row }; det.append(row);
     }
     body.append(det);
   });
   const io = document.getElementById('io');
-  document.getElementById('p-copy').onclick = async () => { const t = JSON.stringify(P, null, 1); io.value = t; try { await navigator.clipboard.writeText(t); say('全定数をコピーしました'); } catch { io.select(); say('下の欄から手動でコピーしてください'); } };
-  document.getElementById('p-load').onclick = () => { try { const n = applyParams(JSON.parse(io.value)); all(); saveParams(); say(n ? `${n}項目を読み込みました` : '読み込める項目がありません'); } catch { say('JSONとして読めません。下の欄を確認してください'); } };
+  const copy = async (t, done) => { io.value = t; io.rows = Math.min(12, Math.max(4, t.split('\n').length + 1)); io.scrollIntoView({ block: 'center' }); try { await navigator.clipboard.writeText(t); say(done); } catch { io.focus(); io.select(); say('下の欄から手動でコピーしてください'); } };
+  exp.onclick = () => { const t = exportText(); if (t) copy(t, `変更した${Object.keys(changed()).length}項目をコピーしました`); else { io.scrollIntoView({ block: 'center' }); say('初期値から変えた項目はありません'); } };
+  document.getElementById('p-copy').onclick = () => copy(JSON.stringify(P, null, 1), '全定数をコピーしました');
+  document.getElementById('p-load').onclick = () => { try { const n = applyParams(parseText(io.value)); all(); saveParams(); say(n ? `${n}項目を読み込みました` : '読み込める項目がありません'); } catch { say('読み込めません。下の欄を確認してください'); } };
   document.getElementById('p-reset').onclick = () => { io.value = JSON.stringify(P, null, 1); Object.assign(P, DEFAULTS); all(); saveParams(); say('初期値に戻しました。直前の値は下の欄にあります'); };
   document.getElementById('p-best').onclick = () => { api.clearBest(); say('ベスト記録を消しました'); };
   const spots = list => document.getElementById('jumps').replaceChildren(...list.map(([name, q]) => { const b = $('button', { type: 'button', textContent: name }); b.dataset.jump = q; b.onclick = () => { api.jump(q); b.blur(); }; return b; }));

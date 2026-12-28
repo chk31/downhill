@@ -113,5 +113,9 @@ export function applyParams(o) {
 }
 // 変更した値だけ保存する。後で初期値を変えたとき、触っていない項目には新しい値が効く
 export const changed = () => Object.fromEntries(DEFS.filter(d => P[d[0]] !== d[2]).map(d => [d[0], P[d[0]]]));
+/** 変更した値を、人が読めてそのまま読み込める文にする。「キー = 値  # 分類・項目名（初期値）」 */
+export const exportText = () => GROUPS.flatMap(([g, defs]) => defs.filter(d => P[d[0]] !== d[2]).map(d => `${d[0]} = ${+P[d[0]].toFixed(5)}  # ${g}・${d[1]}（初期値 ${d[2]}）`)).join('\n');
+/** 書き出した文か、JSON を定数の一覧に戻す */
+export const parseText = t => t.trim()[0] === '{' ? JSON.parse(t) : Object.fromEntries([...t.matchAll(/^\s*(\w+)\s*=\s*(-?[\d.]+)/gm)].map(m => [m[1], +m[2]]));
 export function loadParams() { try { applyParams(JSON.parse(localStorage.getItem(KEY))); } catch { /* 保存なし */ } }
 export function saveParams() { try { localStorage.setItem(KEY, JSON.stringify(changed())); } catch { /* 保存不可 */ } }
