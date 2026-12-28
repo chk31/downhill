@@ -1,5 +1,5 @@
 // 走りの本体。描画に依存しないので node でも回せる (tools/simulate.mjs)
-import { track, frame, locate, limit, sideType, surfaceY, progress, cutAt, START } from './track.js';
+import { track, frame, locate, overrun, sideType, beside, rideY, progress, cutAt, START } from './track.js';
 import { follow } from './params.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const ease = (r, dt) => 1 - Math.exp(-r * dt);
@@ -21,7 +21,7 @@ export function newRun(s = START, v = 5) {
   return {
     x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s, p: progress(s), cuts: 0, lat, idx: f.i, f,
     lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, slip: false, soft: false, hold: 0, holdDir: 1, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
-    air: 0, y: 0, vy: 0, airT: 0, land: 0, stair: false,
+    air: 0, y: 0, vy: 0, airT: 0, land: 0, stair: false, aid: 1,
     mode: 'ride', bail: 0, safe: 0, off: false, time: 0, misses: 0, top: 0, near: 0, dist: 0, splits: [], started: false, done: false,
     cars: C.cars.map(c => ({ trig: c[0], ahead: c[1], v: c[2], on: false, gone: false, s: 0, lat: 0, side: c[2] > 0 ? -1 : 1, passed: false, small: frame(c[0] + c[1]).half < 4 })),
     cones: C.cones.flatMap(([cs, a, b, n]) => Array.from({ length: n }, (_, i) => ({ s: cs + i * 2.2, lat: (a + (b - a) * i / (n - 1)) * frame(cs + i * 2.2).half / 4.6, hit: false, passed: false }))),
@@ -43,7 +43,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
 
   if (r.mode === 'bail') {
     r.bail += dt; r.air = Math.max(0, r.air - 7 * dt); r.v *= Math.exp(-2.6 * dt); r.tuck = r.brake = r.push = 0; r.latAcc = 0;
-    move(r, dt); const lim = limit(r.idx, r.lat); if (!r.fall && Math.abs(r.lat) > lim) shift(r, clamp(r.lat, -lim, lim));
+    move(r, dt); const { gone } = overrun(r); if (!r.fall && gone > 0) shift(r, r.lat - Math.sign(r.lat) * Math.min(gone, 6 * dt));
     if (r.bail >= P.bailTime) {
       for (const c of r.cars) if (c.on && Math.abs(c.s - r.p) < 70) { c.on = false; c.gone = true; }
       for (const c of r.cones) if (Math.abs(c.s - r.p) < 40) c.hit = c.passed = true;
@@ -61,7 +61,8 @@ export function step(r, inp, P, dt, emit = () => {}) {
   r.lean += (steer - r.lean) * ease(Math.abs(steer) > Math.abs(r.lean) || steer * r.lean < 0 ? P.leanRate : P.leanReturn, dt);
 
   // 裏道へ入るところでは、道なりの補助を本線側にも裏道側にも効かせない
-  const alone = P.noAssist || entering(r), aid = key => alone ? 0 : P[key];
+  const alone = P.noAssist || entering(r); r.aid = alone ? 0 : Math.min(1, r.aid + dt * 1.5);      // 入り切ったあとも、じわっと戻す
+  const aid = key => P[key] * r.aid;
 
   // ---- スライド ----
   const v = Math.max(r.v, 0.1), maxB = P.slideAngle * Math.PI / 180;
@@ -107,7 +108,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
     const mix = aid('slideAssist') * (r.slip ? P.slipAssist : 1) * Math.min(1, Math.abs(sb) / 0.5);  // 板が横を向くにつれて補助へ移る
     turn = manual + (auto - manual) * mix;
   } else turn = carve + cap * Math.sign(sb) * (1 - aid('slideAssist')) + guide;
-  if (flying) turn = turn * P.airControl + (alone ? 0 : f.k * r.v * (1 - P.airControl));      // 空中では道なりに流れる
+  if (flying) turn = turn * P.airControl + r.aid * f.k * r.v * (1 - P.airControl);      // 空中では道なりに流れる
   r.dir -= turn * dt; r.latAcc = turn * r.v;
 
   // ---- 加減速 ----
@@ -117,11 +118,12 @@ export function step(r, inp, P, dt, emit = () => {}) {
   if (r.stair) a -= P.stairDrag;
   if (flying) a = -drag * r.v * r.v;
   if (pushing && !flying) a += P.pushAccel;
-  r.off = !flying && Math.abs(r.lat) > f.half + 0.35 && !/[fg]/.test(sideType(r.idx, r.lat < 0 ? -1 : 1));
+  const by = beside(r), out = by ? Math.min(by.own, by.other) : /[fg]/.test(sideType(r.idx, r.lat < 0 ? -1 : 1)) ? 0 : Math.abs(r.lat) - f.half;
+  r.off = !flying && out > 0.35;
   if (r.off) a -= P.offroadDrag * Math.min(1, r.v / 8);
   r.acc = a; r.v = Math.max(0, r.v + a * dt); r.top = Math.max(r.top, r.v);
 
-  const s0 = r.s, g0 = f.grade; move(r, dt); fork(r, s0, emit); jump(r, P, dt, s0, g0, emit);
+  const s0 = r.s, g0 = f.grade; move(r, dt); fork(r, emit); jump(r, P, dt, s0, g0, emit);
   if (r.stair && r.wobble < 0.8) r.wobble = Math.min(0.8, r.wobble + dt * P.stairWobble * (r.v / 20) * (0.6 + Math.abs(r.lean)));
 
   // ---- ふらつき ----
@@ -132,13 +134,11 @@ export function step(r, inp, P, dt, emit = () => {}) {
   if (r.wobble >= 1) return crash(r, P, emit, r.slip ? '傾けすぎて転倒' : r.off ? '路肩でバランスを崩した' : 'スピードウォブル');
 
   // ---- レール・壁 ----
-  const side = Math.sign(r.lat) || 1, lim = limit(r.idx, side);
-  if (Math.abs(r.lat) > lim) {
-    const o = r.idx < track.n && sideType(r.idx, side) === 'f' && track.sep[r.idx], wh = o ? track.h[o[1]] : r.f.h;      // 分かれ目の外壁は裏道に沿っている
-    const rl = -(r.dir - wh), vn = r.v * Math.sin(rl) * side;
-    const type = sideType(r.idx, side), open = type === 'o' || type === 'v', W = track.course.words;
-    shift(r, side * (lim - 0.03));
-    if (vn > P.crashSpeed || open) { if (crash(r, P, emit, type === 'v' ? '落下' : open ? 'コースアウト' : W[type] || W.r)) { r.fall = type === 'v'; return; } }
+  const side = Math.sign(r.lat) || 1, { gone, type, h: wh } = overrun(r);
+  if (gone > 0) {
+    const rl = -(r.dir - wh), vn = r.v * Math.sin(rl) * side, open = type === 'o' || type === 'v', W = track.course.words;
+    shift(r, side * (gone > 0.15 ? Math.abs(r.lat) - 4 * dt : Math.abs(r.lat) - gone - 0.03));      // 大きくはみ出していても、瞬間移動はさせない
+    if (vn > P.crashSpeed || open || gone > 0.6) { if (crash(r, P, emit, type === 'v' ? '落下' : open ? 'コースアウト' : gone > 0.6 ? '分かれ目に激突' : W[type] || W.r)) { r.fall = type === 'v'; return; } }
     if (vn > 0) {
       r.dir = wh + rl * 0.35 * (Math.abs(rl) < 1.5 ? 1 : 0); r.v *= 1 - P.scrape;
       r.wobble = Math.min(0.8, r.wobble + 0.2); if (r.flow > 0.02 || vn > 1) emit('scrape', side); r.flow = 0;
@@ -158,17 +158,15 @@ function entering(r) {
   if (r.idx < track.n) return Math.abs(r.lat) > track.half[r.idx] && sideType(r.idx, Math.sign(r.lat) || 1) === 'f';
   const c = cutAt(r.idx); return !!c && r.idx - c.a < 40 && !!track.sep[r.idx];
 }
-/** 分かれ目を通過した瞬間に裏道の路面に乗っていれば乗り換える。合流は locate が自動で本線に戻す */
-function enter(r, j, emit) { locate(r.x, r.z, j, r.f); r.s = r.f.s; r.lat = r.f.lat; r.idx = r.f.i; r.p = progress(r.s); r.cuts++; emit('cut'); }
-function fork(r, s0, emit) {
-  for (const c of track.cuts) if (s0 < c.decide && r.s >= c.decide) {
-    const [, j, l] = track.sep[c.decide / 2]; if (r.lat * c.side < Math.abs(l) - track.half[j]) continue;
-    return enter(r, j, emit);
-  }
+/** 2本の道が離れたら、近い方の路面を基準にする。位置・向き・高さは変えない。終わりまで走った裏道は locate が本線に戻す */
+function fork(r, emit) {
+  if (sideType(r.idx, r.lat < 0 ? -1 : 1) !== 'g') return; const b = beside(r); if (!b || b.other >= b.own) return;
+  const from = r.idx; locate(r.x, r.z, b.j, r.f); r.s = r.f.s; r.lat = r.f.lat; r.idx = r.f.i; r.p = progress(r.s);
+  const c = from < track.n && cutAt(r.idx); if (c && r.idx - c.a < 40) { r.cuts++; emit('cut'); }
 }
 /** 段差で飛び出し、落ちてくる路面に追いつくまで空中にいる */
 function jump(r, P, dt, s0, g0, emit) {
-  const ground = surfaceY(r.f, r.lat);
+  const ground = rideY(r);
   if (r.air > 0) {
     r.vy -= G * P.jumpGravity * dt; r.y += r.vy * dt; r.airT += dt; r.air = r.y - ground;
     if (r.air <= 0) { r.air = 0; r.land = 1; r.wobble = Math.min(0.85, r.wobble + P.landWobble * (1 + 2 * Math.abs(Math.sin(r.beta)))); emit('land', r.airT); }

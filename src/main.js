@@ -1,6 +1,6 @@
 import * as THREE from '../lib/three.module.min.js';
 import { P, loadParams } from './params.js';
-import { track, frame, locate, surfaceY, sideType, START, setCourse } from './track.js';
+import { track, frame, locate, surfaceY, rideY, sideType, START, setCourse } from './track.js';
 import { COURSES } from './courses.js';
 import { newRun, step, place, overspeed } from './physics.js';
 import { botInput } from './bot.js';
@@ -100,10 +100,12 @@ async function boot() {
     snap = false;
   }
   let bump = 0, stepN = 0;
-  function pose() {
+  let tiltG = 0.08, tiltB = 0;      // 道を乗り換えたときに体が一瞬で傾かないようにならす
+  function pose(dt) {
+    const q = snap ? 1 : 1 - Math.exp(-14 * dt); tiltG += (r.f.grade - tiltG) * q; tiltB += (r.f.bank - tiltB) * q;
     const st = r.stair && r.mode === 'ride', n = Math.floor(r.s); bump = st ? Math.abs(Math.sin(r.s * Math.PI)) * 0.1 * Math.min(1.5, P.stairShake) : 0; if (st && n !== stepN && state === 'ride' && !paused) sfx.step(); stepN = n;
-    const air = Math.min(1, r.air * 2.5), gr = r.f.grade * (1 - air * 0.75) + (st ? Math.sin(r.s * 2 * Math.PI) * 0.09 * P.stairShake * (calm ? 0.3 : 1) : 0);
-    pos.set(r.x, surfaceY(r.f, r.lat) - (r.fall ? 9 * r.bail * r.bail : 0) + r.air + bump, r.z); const slopeAt = h => { const a = -(h - r.f.h); return -gr * Math.cos(a) - r.f.bank * Math.sin(a); };
+    const air = Math.min(1, r.air * 2.5), gr = tiltG * (1 - air * 0.75) + (st ? Math.sin(r.s * 2 * Math.PI) * 0.09 * P.stairShake * (calm ? 0.3 : 1) : 0);
+    pos.set(r.x, rideY(r) - (r.fall ? 9 * r.bail * r.bail : 0) + r.air + bump, r.z); const slopeAt = h => { const a = -(h - r.f.h); return -gr * Math.cos(a) - tiltB * Math.sin(a); };
     const h = r.dir - r.beta; fwd.set(Math.sin(h), slopeAt(h), Math.cos(h)).normalize(); left.set(Math.cos(h), slopeAt(h + Math.PI / 2), -Math.sin(h)).normalize(); up.crossVectors(fwd, left).normalize(); left.crossVectors(up, fwd);
     mat.makeBasis(left, up, fwd).scale(new THREE.Vector3(1.12, 1.12, 1.12)).setPosition(pos); fwd.set(Math.sin(r.dir), 0, Math.cos(r.dir));
   }
@@ -117,7 +119,7 @@ async function boot() {
     const BP = state === 'title' || r.done ? { ...P, noAssist: 0 } : P;      // デモ走行は補助つきのまま
     if (dt > 0) { const n = Math.ceil(dt / (1 / 120)); for (let i = 0; i < n; i++) { const auto = state === 'title' || r.done, q = auto ? botInput(r, BP) : inp; if (r.done) { q.tuck = 0; q.brake = r.v > 3 ? 1 : 0; q.slide = false; if (r.s > track.len - 45) { q.brake = 1; r.v *= Math.exp(-5 * dt / n); } } step(r, q, BP, dt / n, emit); }
       if (state === 'title' && r.done) demo(); }
-    pose(); rider.update(r, dt, mat); fx.update(r, pos, fwd, dt, P, calm); camera(dt); world.update(pos, fwd); world.tick?.(dt); updateAudio(r, P, !paused && state !== 'title');
+    pose(dt); rider.update(r, dt, mat); fx.update(r, pos, fwd, dt, P, calm); camera(dt); world.update(pos, fwd); world.tick?.(dt); updateAudio(r, P, !paused && state !== 'title');
     if (toast > 0 && (toast -= dt) <= 0) el('msg').classList.remove('show');
     if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); el('hud').classList.toggle('hot', r.mode === 'ride' && !r.done && overspeed(r, P) > 0.5); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.p - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
     tuner.update(r); gl.render(scene, cam);

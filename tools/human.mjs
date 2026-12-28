@@ -5,7 +5,7 @@ const dir = pathToFileURL(resolve(process.argv[2] || 'src') + '/').href, get = f
 const { track: T, frame, setCourse } = await get('track.js'), { DEFAULTS } = await get('params.js'), { newRun, step } = await get('physics.js');
 const P = { ...DEFAULTS, ...JSON.parse(process.argv[3] || '{}'), traffic: 0, obstacles: 0 }, HZ = 120;
 function rider(r, m) {                                   // 目線の先へ向けてキーを押す。限界速度は計算しない
-  const c = m.cut && T.cuts.find(c => r.s > c.F * 2 - 45 && r.s < c.decide), ahead = d => { const s = r.s + d; return frame(c && s > c.F * 2 ? c.a * 2 + s - c.F * 2 : s); };
+  const c = m.cut && T.cuts.find(c => r.s > c.F * 2 - 45 && r.s < c.decide + (r.lat * c.side > T.half[r.idx] ? 20 : 0)), ahead = d => { const s = r.s + d; return frame(c && s > c.F * 2 ? c.a * 2 + s - c.F * 2 : s); };
   const a = ahead(6 + r.v * 0.6), lat = m.aim, tx = a.x - Math.cos(a.h) * lat, tz = a.z + Math.sin(a.h) * lat;
   let e = r.dir - Math.atan2(tx - r.x, tz - r.z); e = Math.atan2(Math.sin(e), Math.cos(e));
   let k = 0; for (let d = 0; d < r.v * 0.9; d += 4) { const q = ahead(d).k; if (Math.abs(q) > Math.abs(k)) k = q; }

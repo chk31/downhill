@@ -47,12 +47,13 @@ function addCuts(T, A, SEG) {
     for (let i = base; i <= base + nb; i++) { T.left[i] = c.left; T.right[i] = c.right; T.zone[i] = c.kind; }
     // 本線の各点から見た近道の横位置。分かれ目の前後は壁をなくす
     const see = (i, from, to, ref) => { let bd = 1e18, l = 0; for (let j = from; j <= to; j++) { const d = (A.x[j] - A.x[i]) ** 2 + (A.z[j] - A.z[i]) ** 2; if (d < bd) { bd = d; l = -(A.x[j] - A.x[i]) * Math.cos(A.h[i]) + (A.z[j] - A.z[i]) * Math.sin(A.h[i]); T.sep[i] = [l, j]; } } T.sep[i][2] = l; T.sep[i][0] = (Math.sign(l) || 1) * (bd < 4 ? Math.abs(l) : Math.sqrt(bd)); return T.sep[i][0]; };      // 本線が曲がっても縮まないよう、離れたら実距離で測る
+    // near + 9 m 離れるまでは、2本の道のあいだの草地も走れる（world-toge2 の gore が描く範囲と同じ）
     const set = (i, l, t) => { (l > 0 ? T.right : T.left)[i] = t; }, near = c.half + A.half[F];
-    for (let i = F, open = 1; i < F + 40; i++) { const l = see(i, base, base + nb), d = Math.abs(l); if (d > 0.3 && !cut.side) cut.side = Math.sign(l); if (open && d > near + 0.6) { open = 0; cut.decide = i * DS; } if (open) set(i, cut.side || 1, 'f'); else if (d < near + 5) set(i, l, 'g'); else break; }
+    for (let i = F, open = 1; i < F + 40; i++) { const l = see(i, base, base + nb), d = Math.abs(l); if (d > 0.3 && !cut.side) cut.side = Math.sign(l); if (open && d > near + 0.6) { open = 0; cut.decide = i * DS; } if (open) set(i, cut.side || 1, 'f'); else if (d < near + 9) set(i, l, 'g'); else break; }
     for (let i = F - 1; i <= F + 6; i++) if (cut.side) { set(i, cut.side, 'f'); if (T.sep[i] === undefined) T.sep[i] = [0, base]; }
-    for (let i = M; i > M - 40; i--) { const l = see(i, base, base + nb), d = Math.abs(l); if (d < near + 5) set(i, d < 0.3 ? cut.side : l, 'g'); else break; }
-    for (let i = base; i < base + 40; i++) { const l = see(i, F, F + 60); if (Math.abs(l) < near + 5) set(i, Math.abs(l) < 0.3 ? -cut.side : l, 'g'); else break; }
-    for (let i = base + nb; i > base + nb - 40; i--) { const l = see(i, M - 60, M), d = Math.abs(l); if (d < near + 0.6) set(i, d < 0.3 ? -cut.side : l, 'f'); else if (d < near + 5) set(i, l, 'g'); else break; }
+    for (let i = M; i > M - 40; i--) { const l = see(i, base, base + nb), d = Math.abs(l); if (d < near + 9) set(i, d < 0.3 ? cut.side : l, 'g'); else break; }
+    for (let i = base; i < base + 40; i++) { const l = see(i, F, F + 60); if (Math.abs(l) < near + 9) set(i, Math.abs(l) < 0.3 ? -cut.side : l, 'g'); else break; }
+    for (let i = base + nb; i > base + nb - 40; i--) { const l = see(i, M - 60, M), d = Math.abs(l); if (d < near + 0.6) set(i, d < 0.3 ? -cut.side : l, 'f'); else if (d < near + 9) set(i, l, 'g'); else break; }
     T.cuts.push(cut);
   }
   Object.assign(T, A);
@@ -125,7 +126,25 @@ export function drop(f, lat) {
 export const surfaceY = (f, lat) => f.y - lat * f.bank + drop(f, lat);
 export const sideType = (i, side) => (side > 0 ? track.right : track.left)[i];
 /** その側で走れる最大の |lat| */
-export const limit = (i, side) => { const t = sideType(i, side); if (t === 'f') { const o = track.sep[i]; return o ? Math.max(track.half[i] + track.edge[i], Math.abs(o[2] ?? o[0]) + track.half[o[1]] + track.edge[o[1]]) : 99; } return track.half[i] + (t === 'o' ? track.open : t === 'v' ? 0.25 : track.edge[i] - 0.35); };
+export const limit = (i, side) => { const t = sideType(i, side); return track.half[i] + (t === 'f' || t === 'g' ? track.edge[i] : t === 'o' ? track.open : t === 'v' ? 0.25 : track.edge[i] - 0.35); };
+const near = {}, side = { j: 0, lat: 0, own: 0, other: 0, f: near };
+/** 分かれ目で自分の道の路面からはみ出しているとき、となりの道との位置関係を返す。own / other は各路面の端からの距離 */
+export function beside(r) {
+  const o = track.sep[r.idx], own = Math.abs(r.lat) - track.half[r.idx]; if (!o || own <= 0 || !/[fg]/.test(sideType(r.idx, r.lat < 0 ? -1 : 1))) return null;
+  locate(r.x, r.z, o[1], near); side.j = near.i; side.lat = near.lat; side.own = own; side.other = Math.max(0, Math.abs(near.lat) - near.half); return side;
+}
+/** 壁や縁からはみ出した距離 gone と、その縁の種類・向き。分かれ目では、となりの道の向こう端まで地続き */
+export function overrun(r) {
+  const s = r.lat < 0 ? -1 : 1, t = sideType(r.idx, s);
+  if (t !== 'f' && t !== 'g') return { gone: Math.abs(r.lat) - limit(r.idx, s), type: t, h: r.f.h };
+  const b = beside(r); return b ? { gone: b.lat * s - limit(b.j, s), type: sideType(b.j, s), h: b.f.h } : { gone: -1, type: t, h: r.f.h };
+}
+/** 足もとの高さ。分かれ目では2本の道の間をなめらかにつなぐ */
+export function rideY(r) {
+  const y = surfaceY(r.f, r.lat), b = beside(r); if (!b) return y;
+  // 路肩は自分の道の高さのまま。すき間が狭いうちは路肩も縮める
+  const g = b.own + b.other, e = track.edge[r.idx], e2 = track.edge[b.j], q = Math.max(0, Math.min(1, (g - 1) / (e + e2))), w = Math.max(0, Math.min(1, (b.own - e * q) / Math.max(0.8, g - (e + e2) * q))); return y + (surfaceY(b.f, b.lat) - y) * w * w * (3 - 2 * w);
+}
 
 export function toWorld(s, lat, o = {}) {
   const f = frame(s); o.x = f.x - Math.cos(f.h) * lat; o.z = f.z + Math.sin(f.h) * lat; o.y = surfaceY(f, lat); o.h = f.h; o.f = f;

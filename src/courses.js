@@ -12,8 +12,8 @@ export const COURSES = [
     // 段差 [s, 高さm]。急坂の落ち口に置く
     jumps: [[482, 0.4], [1544, 0.45], [2204, 0.45], [2842, 0.4], [3806, 0.5], [4180, 0.4]],
     cuts: [
-      { rows: [5, 9], half: 2.1, edge: 0.6, left: 'o', right: 'o', sway: 3, kind: 'trail', name: '竹の小道', jumps: [[0.52, 0.5]] },
-      { rows: [29, 33], half: 2.1, edge: 0.6, left: 'o', right: 'o', sway: -4, kind: 'trail', name: '牧場ぬけ', jumps: [[0.36, 0.45], [0.66, 0.6]] },
+      { rows: [5, 9], half: 1.3, edge: 0.4, left: 'o', right: 'o', sway: 3, kind: 'trail', name: '竹の小道', jumps: [[0.52, 0.5]] },
+      { rows: [29, 33], half: 1.3, edge: 0.4, left: 'o', right: 'o', sway: -4, kind: 'trail', name: '牧場ぬけ', jumps: [[0.36, 0.45], [0.66, 0.6]] },
     ],
     // 急坂と、息をつく緩い区間を交互に置く
     seg: seg(4.6, 1.7, [

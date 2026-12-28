@@ -4,9 +4,10 @@ import { follow } from './params.js';
 import { gripAt } from './physics.js';
 export function botInput(r, P, useCut = false) {
   // 近道を使うときは、入口の先を近道側の道として読む
-  const cut = useCut && r.idx < track.n && track.cuts.find(c => r.s > c.F * 2 - 45 && r.s < c.decide), ahead = d => { const s = r.s + d; return frame(cut && s > cut.F * 2 ? cut.a * 2 + s - cut.F * 2 : s); };
+  const cut = useCut && r.idx < track.n && track.cuts.find(c => r.s > c.F * 2 - 45 && r.s < c.decide + (r.lat * c.side > track.half[r.idx] ? 20 : 0)), ahead = d => { const s = r.s + d; return frame(cut && s > cut.F * 2 ? cut.a * 2 + s - cut.F * 2 : s); };
   const look = 5 + r.v * 0.55, a = ahead(look);
   const w = a.half / 4.6, m = Math.min(2.6, a.half - 1.5); let lat = Math.max(-m, Math.min(m, a.k * 90 * w));     // カーブの内側へ寄せる
+  const gate = useCut && (cut || track.cuts.find(c => r.idx >= c.a && r.idx < c.a + 22)); if (gate && r.s > gate.F * 2 - 20) lat = gate.side * 0.7 * gate.half;      // 分かれ目は外側から入り、2本の道の間へ落ちない
   // 近い順に1つだけ避ける。車は車線の反対側、障害物は開いている側へ
   let hot = 4;
   if (P.obstacles && r.idx < track.n) { const near = r.cones.filter(c => !c.hit && c.s > r.p - 2 && c.s < r.p + r.v * 1.7);
@@ -25,6 +26,7 @@ export function botInput(r, P, useCut = false) {
     if (d < 4 + r.v * 0.45 && o > over) over = o;
     if (r.v - Math.sqrt((vmax(f) + 9 * w) ** 2 + 2 * 2.5 * d) > 0) brake = 1;      // スライドでも足りない速度だけ先に落とす
   }
+  if (gate && gate.half < 2 && r.v > 20) brake = 1;                   // 細い裏道へは速度を落として入る
   const rest = r.hold > 0.7 && !r.sliding;                            // 滑り出す前に傾きを戻す
   const slide = over > (r.sliding ? 0 : 1) && Math.abs(r.f.k) > 0.004;
   const kNow = Math.max(Math.abs(r.f.k), Math.abs(ahead(r.v * 0.5).k));

@@ -1,5 +1,5 @@
 // コース形状の検査と、ボットによる完走シミュレーション:  npm test
-import { track as T, DS, setCourse } from '../src/track.js';
+import { track as T, DS, setCourse, rideY } from '../src/track.js';
 import { COURSES } from '../src/courses.js';
 import { DEFAULTS } from '../src/params.js';
 import { newRun, step } from '../src/physics.js';
@@ -39,7 +39,10 @@ const idle = run(DEFAULTS, 120, () => ({ steer: 0, tuck: 0, brake: 0, slide: fal
 if (T.cuts.length) {
   for (const c of T.cuts) console.log(`近道 ${c.F * 2}→${c.M * 2}m: ${(c.M - c.F) * 2}m が ${(c.b - c.a) * 2}m  最大勾配 ${(c.max * 100).toFixed(0)}%  最小半径 ${(1 / Math.max(...T.k.slice(c.a, c.b).map(Math.abs))).toFixed(0)}m  分岐 ${c.decide}`);
   const s = run(DEFAULTS, 120, (r, P) => botInput(r, P, true)); console.log('近道:', JSON.stringify(s));
-  check(s.done && s.log.cut === T.cuts.length, `近道をすべて通れる ${s.time}s（本線 ${a.time}s）`);
+  let dy = 0, dd = 0, n = 0; const P = { ...DEFAULTS, noAssist: 1, traffic: 0, obstacles: 0 };      // 乗り換えの瞬間に、道へ吸い付かない
+  for (const c of T.cuts) for (const v of [14, 18, 22]) { const r = newRun(c.F * DS - 6, v); for (let t = 0, on = 0; t < 6 && !on && r.mode === 'ride'; t += 1 / 120) { const y = rideY(r), d = r.dir; step(r, { steer: 0, tuck: 0, brake: 0, slide: false }, P, 1 / 120, e => { if (e === 'cut') on = 1; }); if (on) { n++; dy = Math.max(dy, Math.abs(rideY(r) - y)); dd = Math.max(dd, Math.abs(r.dir - d)); } } }
+  check(n > 0 && dy < 0.15 && dd < 0.02, `裏道に乗り換えても高さと向きが飛ばない (${n}回 最大 ${(dy * 100).toFixed(0)}cm ${(dd * 57.3).toFixed(1)}°)`);
+  check(s.done && s.misses === 0 && s.log.cut === T.cuts.length, `近道をすべて通れる ${s.time}s（本線 ${a.time}s）`);
 }
 check(Math.max(...[...T.k].slice(0, T.n).map((k, i) => Math.abs(k) * (T.half[i] + T.edge[i]))) < 0.5, 'カーブ内側に余裕がある');
 }
