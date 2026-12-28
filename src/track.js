@@ -35,8 +35,8 @@ function addCuts(T, A, SEG) {
     for (let i = 0, j = 0; i <= nb; i++) { const s = len * i / nb; while (j < N - 1 && acc[j + 1] < s) j++; const f = (s - acc[j]) / (acc[j + 1] - acc[j]); q.x[i] = P[j][0] + (P[j + 1][0] - P[j][0]) * f; q.z[i] = P[j][1] + (P[j + 1][1] - P[j][1]) * f; q.half[i] = c.half; q.edge[i] = c.edge; const u = i / nb; q.stair[i] = c.stair && u >= c.stair[0] && u < c.stair[1] ? 1 : 0; }
     q.h[0] = h0; for (let i = 1; i <= nb; i++) { const a = Math.max(0, i - 1), b = Math.min(nb, i + 1); let g = Math.atan2(q.x[b] - q.x[a], q.z[b] - q.z[a]); while (g - q.h[i - 1] > Math.PI) g -= 2 * Math.PI; while (g - q.h[i - 1] < -Math.PI) g += 2 * Math.PI; q.h[i] = g; }
     q.h[nb] = h1; for (let i = 1; i < nb; i++) q.k[i] = -(q.h[i + 1] - q.h[i - 1]) / (2 * DS); blur(q.k, 1);
-    // 高さ: 本線と離れきるまでは本線の路面の延長に乗せ、残りの落差を中央で下る。先に下り始めると、入った瞬間に沈んで見える
-    const js = c.jumps.map(([u, h]) => [Math.round(u * nb), h]), room = 2 * c.half + 2 * c.edge + 1.5;
+    // 高さ: 本線と重なっているあいだは本線の路面の延長に乗せ、すき間ができたら下り始める。境目は rideY の坂でつながる
+    const js = c.jumps.map(([u, h]) => [Math.round(u * nb), h]), room = c.half + c.edge + 1;
     const level = (i, lo, hi) => {                     // 本線の路面を横へ延ばした高さと、すき間
       let bd = 1e18, m = lo; for (let j = lo; j <= hi; j++) { const d = (A.x[j] - q.x[i]) ** 2 + (A.z[j] - q.z[i]) ** 2; if (d < bd) { bd = d; m = j; } }
       const dx = q.x[i] - A.x[m], dz = q.z[i] - A.z[m], al = dx * Math.sin(A.h[m]) + dz * Math.cos(A.h[m]), lat = -dx * Math.cos(A.h[m]) + dz * Math.sin(A.h[m]), w = A.half[m] + A.edge[m];

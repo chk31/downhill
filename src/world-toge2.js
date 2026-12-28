@@ -27,10 +27,10 @@ export function ledge(st, i, w) {
   for (let k = 0; k < 8; k++) { const a = -w + w * k / 4, b = a + w / 4; st.lit.quad(L(i - 0.2, a, 0.03), L(i + 0.25, a, 0.03), L(i + 0.25, b, 0.03), L(i - 0.2, b, 0.03), C(k % 2 ? '#f2b53a' : '#3a3038')); st.lit.quad(L(i + 0.25, a, 0.03), L(i + 0.25, b, 0.03), L(i + 0.25, b, -0.9), L(i + 0.25, a, -0.9), C(k % 2 ? '#a88a74' : '#94775f')); }
 }
 export function path(st, a, b, cut, look = {}) {
-  const GRASS = look.grass || GRASS0, LEAF = look.leaf || LEAF0, STONE = STONE0, jumps = new Set(T.jumps.map(j => j[0] / 2));
+  const GRASS = look.grass || GRASS0, LEAF = look.leaf || LEAF0, STONE = STONE0, SKIRT = look.skirt || STONE, jumps = new Set(T.jumps.map(j => j[0] / 2));
   const wood = C('#8a5f43'), rail = C('#efebe2'), post = '#d8d4ca';
   for (let i = a; i < b - 1; i++) {
-    const w = T.half[i], e = T.edge[i], w2 = T.half[i + 1], j = i + 1, near = cut && Math.min(i - a, b - 2 - i) < 28, yo = near ? -0.05 : 0, z = T.zone[i], sp = near && T.sep[i], over = l => sp && Math.abs(l - sp[0]) < T.half[sp[1]] + T.edge[sp[1]] - 0.2;      // 本線と重なる部分は描かない
+    const w = T.half[i], e = T.edge[i], w2 = T.half[i + 1], j = i + 1, near = cut && Math.min(i - a, b - 2 - i) < 28, yo = 0, z = T.zone[i], sp = near && T.sep[i], over = l => sp && Math.abs(l - sp[0]) < T.half[sp[1]] + T.edge[sp[1]] - 0.2;      // 本線と重なる部分は描かない
     if (!cut) {
       for (let k = 0; k < 4; k++) st.r(st.road, i, j, -w + w * k / 2, 0, -w + w * (k + 1) / 2, 0, pick(ASPH, (i >> 1) + k * 17, k));
       for (const s of [-1, 1]) if (hash(i >> 3, s) < 0.72) st.r(st.mark, i, j, s * (w - 0.24), 0.02, s * (w - 0.12), 0.02, C('#ddd6c4'));     // かすれた外側線
@@ -40,7 +40,7 @@ export function path(st, a, b, cut, look = {}) {
       const q = i + k / 2, W = w + e + 0.1, by = at(q + 0.25, 0, 0).y, lo = at(q + 0.75, 0, 0).y - by, L = (u, l, y) => level(by, u, l, y);
       st.road.quad(L(q, -W, 0), L(q + 0.5, -W, 0), L(q + 0.5, W, 0), L(q, W, 0), pick(STONE, i, k)); st.road.quad(L(q + 0.5, -W, 0), L(q + 0.5, W, 0), L(q + 0.5, W, lo), L(q + 0.5, -W, lo), C('#5d564f')); st.mark.quad(L(q + 0.43, -W, 0.012), L(q + 0.5, -W, 0.012), L(q + 0.5, W, 0.012), L(q + 0.43, W, 0.012), C('#e0d8c6'));
     } else {
-      const pal = z === 'steps' ? STONE : DIRT; for (let k = 0; k < 3; k++) if (!over((w + e) * (2 * k + 1 - 3) / 3)) st.r(st.road, i, j, -w - e + (w + e) * 2 * k / 3, yo, -w - e + (w + e) * 2 * (k + 1) / 3, yo, pick(pal, i + k * 13, k));
+      const pal = z === 'steps' ? STONE : DIRT; const N = near ? 2 : 1; for (let k = 0; k < 3 * N; k++) st[near ? 'u' : 'r'](st.road, i, j, -w - e + (w + e) * 2 * k / 3 / N, yo, -w - e + (w + e) * 2 * (k + 1) / 3 / N, yo, pick(pal, i + ((k / N) | 0) * 13, (k / N) | 0));
       if (z === 'trail') for (const l of [-0.45, 0.45]) if (!over(l)) st.r(st.mark, i, j, l - 0.13, yo + 0.015, l + 0.13, yo + 0.015, C('#7d5d40'));
     }
     if (jumps.has(i)) ledge(st, i, w + e);
@@ -48,9 +48,10 @@ export function path(st, a, b, cut, look = {}) {
     for (const s of [-1, 1]) {
       const t = (s > 0 ? T.right : T.left)[i], E = s * (w + e);
       if (!cut) st.r(st.road, i, j, s * w, 0, E, 0, pick(DIRT, i, s));
-      if (t === 'f' || t === 'g' || (cut && over(E))) continue;                      // 分かれ目の三角地は gore() で埋める
+      if (t === 'f' || t === 'g') continue;                      // 分かれ目の地面は gore() で張る
+      if (cut && over(E)) { if (t !== 'w') { st.u(st.lit, i, j, E, yo, E + s * 2.6, -0.4, pick(GRASS, i, s)); if (!over(E + s * 2.6)) st.r(st.lit, i, j, E + s * 2.6, -0.4, E + s * 4.8, -4.2, pick(SKIRT, i, s + 5)); } continue; }
       if (t === 'w') { if ((i - a) % 3 === 0) wall(st, i, s, w + e, 3); continue; }
-      const out = t === 'v' ? 0.5 : 2.6, dy = t === 'v' ? -0.25 : -0.4; st.r(st.lit, i, j, E, yo, E + s * out, dy, pick(GRASS, i, s)); st.r(st.lit, i, j, E + s * out, dy, E + s * (out + 2.2), -4.2, pick(STONE, i, s + 5));
+      const out = t === 'v' ? 0.5 : 2.6, dy = t === 'v' ? -0.25 : -0.4; st[near ? 'u' : 'r'](st.lit, i, j, E, yo, E + s * out, dy, pick(GRASS, i, s)); st.r(st.lit, i, j, E + s * out, dy, E + s * (out + 2.2), -4.2, pick(SKIRT, i, s + 5));
       if (t === 'v') { if (i % 5 === 0) st.lit.box(0.14, 0.75, 0.14, 0, 0.3, 0, i % 10 ? '#c9472c' : '#efe6d2', basis(i, s * (w + e * 0.7), 0)); }
       else if (t === 'r' && cut) { if (i % 2 === 0) st.lit.box(0.16, 1, 0.16, 0, 0.4, 0, '#b8402c', basis(i, E, 0)); st.r(st.lit, i, j, E, 0.7, E, 0.84, C('#c9472c')); }
       else if (t === 'r') { st.r(st.lit, i, j, E, 0.4, E - s * 0.06, 0.55, rail); st.r(st.lit, i, j, E - s * 0.06, 0.55, E, 0.7, C('#cbc7bd')); if (i % 2 === 0) st.lit.box(0.12, 1.3, 0.12, 0, 0.08, 0, post, basis(i, E + s * 0.08, 0)); }
@@ -64,12 +65,24 @@ export function path(st, a, b, cut, look = {}) {
 export function gore(root, GRASS = GRASS0) {                        // 本線と近道のあいだの三角地
   const b = new Builder(), K = 8, tmp = {};
   for (const c of T.cuts) for (const [lo, hi] of [[c.a, c.a + 45], [c.b - 45, c.b]]) {      // 裏道のふちから本線のふちまで。高さは走る計算と同じものを使う
-    let prev = null; for (let i = lo; i <= hi; i++) {
+    let prev = null; const rows = []; for (let i = lo; i <= hi; i++) {
       const zone = i => T.sep[i] && i >= c.a && i <= c.b ? /[fg]/.test(T.left[i]) ? -1 : /[fg]/.test(T.right[i]) ? 1 : 0 : 0, m = [i, i - 1, i + 1].find(zone), s = m === undefined ? 0 : zone(m), w = T.half[i] + T.edge[i]; if (!s) { prev = null; continue; }      // 前後1つ余分に張って、道の草地とすき間を作らない
       const on = l => { const p = at(i, s * l, 0), f = locate(p.x, p.z, T.sep[m][1], tmp); return Math.abs(f.lat) <= f.half + f.edge; }; let D = 0; while (D < 14 && !on(w + D)) D += 0.2;
       const row = []; for (let k = 0; k <= K; k++) { const p = at(i, s * (w + D * k / K), 0); p.y = groundAt(p.x, p.z, i) - 0.03; row.push(p); }
       if (D >= 14) { const p = row[K].clone(); p.y -= 3; row.push(p); } else row.push(row[K].clone());
-      if (prev) for (let k = 0; k <= K; k++) b.quad(prev[k], row[k], row[k + 1], prev[k + 1], pick(GRASS, (i >> 1) + k, 3)); prev = row;
+      if (prev) for (let k = 0; k <= K; k++) b.quad(prev[k], row[k], row[k + 1], prev[k + 1], pick(GRASS, (i >> 1) + ((D * k / K / 2.5) | 0) * 5, 3)); rows.push(row); prev = row;
+    }
+    const n = rows.length; if (n > 1) { const inn = lo === c.a, e = inn ? rows[n - 1] : rows[0], q = inn ? rows[n - 2] : rows[1], out = e.map((p, k) => { const d = p.clone().sub(q[k]).setY(0).normalize(); return p.clone().addScaledVector(d, 5).setY(p.y - 4.5); }); for (let k = 0; k <= K; k++) b.quad(e[k], out[k], out[k + 1], e[k + 1], pick(GRASS, k >> 1, 6)); }      // 広い側の端は切り立たせず土手で下ろす
+  }
+  // 本線のふちの外。裏道がまだ重なっているか、すき間が狭いところの下地と、その外の土手
+  for (const c of T.cuts) for (const [lo, hi, j0] of [[c.F - 2, c.F + 40, c.a], [c.M - 40, c.M + 2, c.b]]) {
+    let prev = null; for (let i = lo; i <= hi; i++) {
+      const s = c.side, zone = i => /[fg]/.test((s > 0 ? T.right : T.left)[i]), w = T.half[i] + T.edge[i]; if (!zone(i) && !zone(i - 1) && !zone(i + 1)) { prev = null; continue; }
+      let first = -1, last = w; for (let l = w; l < w + 9; l += 0.25) { const p = at(i, s * l, 0), f = locate(p.x, p.z, T.sep[i] ? T.sep[i][1] : j0, tmp); if (f.i >= T.n && Math.abs(f.lat) <= f.half + f.edge) { if (first < 0) first = l; last = l; } }
+      if (first > w + 1.5 || (first < 0 && T.sep[i] && Math.abs(T.sep[i][0]) > w)) { prev = null; continue; }
+      const row = []; for (let k = 0; k <= K; k++) { const p = at(i, s * (w - 0.1 + (last - w + 0.1) * k / K), 0); p.y = groundAt(p.x, p.z, i) - 0.12; row.push(p); }
+      const e = row[K]; for (const [d, y] of [[2.6, -0.4], [4.8, -4.2]]) { const p = at(i, s * (last + d), 0); p.y = e.y + y; row.push(p); }
+      if (prev) for (let k = 0; k < row.length - 1; k++) b.quad(prev[k], row[k], row[k + 1], prev[k + 1], pick(GRASS, i, k < K ? 3 : k)); prev = row;
     }
   }
   const m = new THREE.Mesh(b.geometry(), vmat); m.receiveShadow = true; root.add(m);

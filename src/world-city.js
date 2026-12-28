@@ -69,9 +69,9 @@ function road(root) {
   const pal = { temple: ['#8d7f70', '#978875'], street: ['#62606c', '#5b5a67', '#686672'], market: ['#9a7c66', '#a58770', '#8f735f'], alley: ['#8a8078', '#7f766f', '#948a80'], canal: ['#a08c72', '#94816a', '#aa9679'], river: ['#a48a70', '#99806a', '#ad957b'], china: ['#6c5a5c', '#645356', '#745f60'], blue: ['#8fa9bd', '#9db5c6', '#86a0b5'], flower: ['#b39c84', '#a8917a', '#bda78f'], colon: ['#837a74', '#7b726d', '#8c827b'], mural: ['#8d8078', '#847870', '#978a80'], neon: ['#4b4664', '#443f5c', '#534d6e'], back: ['#8f8378', '#857a70', '#998c80'], pier: ['#a87a50', '#9a6e47', '#b5865a'] }; for (const k in pal) pal[k] = pal[k].map(C);
   const curb = C('#cfc4b0'), curb2 = C('#d8493a'), walk = ['#b29c86', '#a6917c'].map(C), wire = C('#2b2733'), grass = ['#7f9a4a', '#8ca653'].map(C), white = C('#f4ead6'), rail = C('#e8d9b8'), railD = C('#b8513c');
   for (const [A, B] of T.paths) for (let i = A; i < B - 1; i++) {
-    const w = T.half[i], e = T.edge[i], v = T.zone[i], z = kindOf(v), cut = A > 0, near = cut && Math.min(i - A, B - 2 - i) < 28, sp = near && T.sep[i], over_ = l => sp && Math.abs(l - sp[0]) < T.half[sp[1]] + T.edge[sp[1]] - 0.2, yo = near ? -0.05 : 0, tot = w + e, w2 = T.half[i + 1] + T.edge[i + 1], tile = z === 'market' || z === 'alley' || z === 'river' ? 4 : 2, j = i + 1;
+    const w = T.half[i], e = T.edge[i], v = T.zone[i], z = kindOf(v), cut = A > 0, near = cut && Math.min(i - A, B - 2 - i) < 28, sp = near && T.sep[i], over_ = l => sp && Math.abs(l - sp[0]) < T.half[sp[1]] + T.edge[sp[1]] - 0.2, yo = 0, tot = w + e, w2 = T.half[i + 1] + T.edge[i + 1], tile = z === 'market' || z === 'alley' || z === 'river' ? 4 : 2, j = i + 1;
     // 幅が変わる所でも隙間が出ないよう、外側は広いほうに合わせる
-    const wide = Math.max(tot, w2) + 0.3; if (z === 'pier') pier(st, i, near, over_, yo); else if (!T.stair[i]) for (let k = 0; k < tile; k++) { const a = -wide + 2 * wide * k / tile, b = -wide + 2 * wide * (k + 1) / tile; if (!over_((a + b) / 2)) st.r(st.road, i, j, a, yo, b, yo, pal[v][(hash(i + k * 31, k) * pal[v].length) | 0]); }
+    const wide = Math.max(tot, w2) + 0.3; if (z === 'pier') pier(st, i, near, over_, yo); else if (!T.stair[i]) for (let k = 0; k < tile; k++) { const a = -wide + 2 * wide * k / tile, b = -wide + 2 * wide * (k + 1) / tile; st[near ? 'u' : 'r'](st.road, i, j, a, yo, b, yo, pal[v][(hash(i + k * 31, k) * pal[v].length) | 0]); }
     if (T.stair[i]) for (let k = 0; k < 2; k++) {              // 1段 = 奥行き1m。踏面は水平、蹴込みは暗く、段鼻は明るく
       const q = i + k / 2, L = (u, l, y) => { const p = at(u, l, 0); p.y = at(q + 0.25, 0, 0).y + y; return p; }, lo = at(q + 0.75, 0, 0).y - at(q + 0.25, 0, 0).y, c = C(['#a3968a', '#988b80', '#aea195'][(hash(i, k) * 3) | 0]);
       st.road.quad(L(q, -wide, 0), L(q + 0.5, -wide, 0), L(q + 0.5, wide, 0), L(q, wide, 0), c); st.road.quad(L(q + 0.5, -wide, 0), L(q + 0.5, wide, 0), L(q + 0.5, wide, lo), L(q + 0.5, -wide, lo), C('#5a504c')); st.mark.quad(L(q + 0.42, -wide, 0.012), L(q + 0.5, -wide, 0.012), L(q + 0.5, wide, 0.012), L(q + 0.42, wide, 0.012), C('#ecd9a8'));
@@ -103,8 +103,8 @@ function road(root) {
     if (z === 'alley' && !near) { if ((v === 'mural' || v === 'back' || v === 'alley') && i % 5 === 0) over(i, 4.8 + hash(i, 4) * 2, wire, 5, 0.35, (q, l, y, k) => { if (hash(i + k, 5) < 0.85) st.r(st.lit, q, q + 0.02, l - 0.33, y, l + 0.33, y - 0.6 - hash(i, k) * 0.5, pick(CLOTH, i + k, 9)); }); for (const s of [-1, 1]) for (const y of [3.3, 3.45, 3.7]) st.r(st.lit, i, j, s * (tot - 0.02), y, s * (tot - 0.02), y + 0.04, wire); if (i % 12 === 7) { const s = hash(i, 1) < 0.5 ? -1 : 1; st.glow.box(0.26, 0.26, 0.26, 0, 0, 0, '#ffd890', basis(i, s * (tot - 0.18), 2.9)); } }
     if ((z === 'canal' || z === 'river') && i % 8 === 0) over(i, z === 'river' ? 5.4 : 4.6, wire, 8, 0.7, lantern);
     if (z === 'river' && i * 2 < T.finish + 90 && i % 5 === 0) for (const s of [-1, 1]) place('stall', ...xyz(i, s * (tot + 2.3), -0.1), 1.25, T.h[i] + (s > 0 ? 0 : Math.PI));
-    if (z === 'canal' && i % 9 === 0) place('boat', ...xyz(i, tot + 5.5, -2.3), 1, T.h[i]);
-    if (z === 'canal') st.r(st.road, i, j, tot + 0.2, -2.5, tot + 13, -2.5, C(i % 2 ? '#3f7f86' : '#46898f'));
+    if (z === 'canal' && i % 9 === 0) { const p = wet(i, tot + 5.5); place('boat', p.x, p.y + 0.2, p.z, 1, T.h[i]); }
+    if (z === 'canal') for (let k = 0; k < 4; k++) { const a = tot + 0.2 + 3.2 * k, b = a + 3.2; st.road.quad(wet(i, a), wet(j, a), wet(j, b), wet(i, b), C(i % 2 ? '#3f7f86' : '#46898f')); }
     if (i % 100 === 99 || i === B - 2) st.close();
   }
   root.add(signs.mesh());
@@ -118,8 +118,13 @@ function gate(st, i, w) {
 /** ネオンのアーチ */
 function arch(st, i, w, c) { let prev = null; for (let k = 0; k <= 10; k++) { const a = Math.PI * k / 10, l = Math.cos(a) * (w - 0.05), y = 3.2 + Math.sin(a) * 2.4, p = at(i, l, y), o = at(i, l * 0.96, y - 0.14), p2 = at(i + 0.08, l, y); if (prev) { st.glow.quad(prev[0], p, o, prev[1], c); st.glow.quad(prev[0], p, p2, prev[2], c); } prev = [p, o, p2]; } }
 /** 桟橋: 板と杭。下は水面 */
+/** 水路の水面。桟橋のそばでは桟橋の下の水面まで下げて、道にかぶらないようにする */
+function wet(i, l) {
+  const p = at(i, l, -2.5); let y = p.y; for (const c of T.cuts) if (i > c.F - 8 && i < c.M + 8) for (let q = c.a; q < c.b; q++) if (T.zone[q] === 'pier' && (T.x[q] - p.x) ** 2 + (T.z[q] - p.z) ** 2 < 100) y = Math.min(y, T.y[q] - 3);
+  p.y = y; return p;
+}
 function pier(st, i, near, over, yo) {
-  const w = T.half[i] + T.edge[i], wood = ['#a87a50', '#9a6e47', '#b5865a', '#8f6540'].map(C); for (let k = 0; k < 3; k++) if (!over(0)) st.r(st.road, i + k / 3, i + (k + 0.9) / 3, -w, yo, w, yo, wood[(hash(i, k) * 4) | 0]);
+  const w = T.half[i] + T.edge[i], wood = ['#a87a50', '#9a6e47', '#b5865a', '#8f6540'].map(C); for (let k = 0; k < 3; k++) st[near ? 'u' : 'r'](st.road, i + k / 3, i + (k + 0.9) / 3, -w, yo, w, yo, wood[(hash(i, k) * 4) | 0]);
   if (over(0)) return; st.r(st.lit, i, i + 1, -w, yo, -w, -0.35, C('#6f4e36')); st.r(st.lit, i, i + 1, w, yo, w, -0.35, C('#6f4e36'));
   if (i % 3 === 0) for (const s of [-1, 1]) if (!over(s * w)) st.lit.box(0.22, 5, 0.22, 0, -2.1, 0, '#6f4e36', basis(i, s * w, 0)); if (i % 9 === 4 && !near) for (const s of [-1, 1]) { st.lit.box(0.1, 1.6, 0.1, 0, 0.8, 0, '#6f4e36', basis(i, s * (w + 0.05), 0)); st.glow.box(0.3, 0.36, 0.3, 0, 1.7, 0, '#ffc35c', basis(i, s * (w + 0.05), 0)); }
   if (!near) for (const s of [-1, 1]) { st.r(st.road, i, i + 1, s * 0.1, -3, s * 11, -3, C(i % 2 ? '#3f7f86' : '#46898f')); if (i % 11 === 5) place('boat', ...xyz(i, s * 5, -2.8), 1, T.h[i]); }

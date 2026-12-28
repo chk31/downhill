@@ -149,7 +149,7 @@ function landmarks(root) {
   const m = new THREE.Mesh(b.geometry(), vmat); m.castShadow = true; root.add(m); farHills(root);
 }
 export function buildToge(root) {
-  chev = []; poles = []; makeTerrain({ sea: true, hill: 125, rough: 1, narrow: true }); terrainMeshes(root); const st = road(root), look = { grass: GRASS, leaf: cs(['#c9b06a', '#b7a25e', '#ffd7df']) };
+  chev = []; poles = []; makeTerrain({ sea: true, hill: 125, rough: 1, narrow: true }); terrainMeshes(root); const st = road(root), look = { grass: GRASS, skirt: GRASS, leaf: cs(['#c9b06a', '#b7a25e', '#ffd7df']) };
   T.paths.slice(1).forEach(([a, b]) => path(st, a, b, true, look)); gore(root, GRASS); const spin = scenery(root, st); instances(root); landmarks(root); cutSigns(root);
   const steep = []; let last = -99; for (let i = 40; i < T.n - 130; i++) if (T.grade[i] > 0.19 && T.grade[i - 6] <= 0.19 && !/[fg]/.test(T.left[i] + T.right[i]) && i - last > 70 && (last = i)) steep.push([i, `急坂 ${Math.round(Math.max(...T.grade.slice(i, i + 25)) * 100)}%`]); steepSigns(root, steep);
   clouds(root); water(root, ['#3a9aa6', '#41a3ad', '#3692a1', '#4badb3']);
