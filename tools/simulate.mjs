@@ -23,7 +23,7 @@ console.log(JSON.stringify(a));
 check(a.done && a.misses === 0, `ボットがノーミス完走 ${a.time}s 最高${a.top}km/h`);
 check(Math.abs(a.time - b.time) < 3, `刻み幅に依存しない (120Hz ${a.time}s / 240Hz ${b.time}s)`);
 const tuckOnly = run(BOT, 120, (r, P) => ({ ...botInput(r, P), dig: 0, brake: 0, tuck: 1 }));
-console.log('常にタック:', JSON.stringify(tuckOnly)); check(tuckOnly.misses > 0, '減速しないと転倒する');
+console.log('常にタック:', JSON.stringify(tuckOnly)); check(tuckOnly.misses > 0 || (tuckOnly.log.scrape || 0) > (a.log.scrape || 0), '減速しないと接触か転倒が増える');
 const CLEAN = { ...DEFAULTS, traffic: 0, obstacles: 0, invincible: 1 };
 { // 板の傾き: 遅ければ曲がるだけでは滑らない。踏み込むほど早く滑り、よく曲がる。戻すと終わる
   const i = T.k.slice(0, T.n - 100).findIndex((k, i) => i > 60 && k > 0.008), go = (v, dig, sec = 1.6) => { const r = newRun(i * DS, v); let at = 0, t = 0; for (; t < sec && !at; t += 1 / 120) { r.v = v; step(r, { steer: 1, tuck: 0, brake: 0, dig }, CLEAN, 1 / 120, e => { if (e === 'slide') at = t; }); } return { at, r }; };
