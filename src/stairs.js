@@ -20,12 +20,13 @@ export const current = {
   },
   drag: () => 0,
   pose(r, dt, on, snap, k) {      // on: 階段の上  k: 見た目の強さ  → { bump: 板の上下, nod: 体ごとの前後の傾き, hit: 着地の強さ 0..1 }
-    let hit = 0;
+    // 速いほど落ち方も速め、何km/hでも同じ段数ではねるようにする。重力を一定にすると、速いときに段が先に下がっていき、板が宙に浮いたままになる
+    const fast = Math.max(1, r.v / 12.5); let hit = 0;
     for (const w of axles) {      // 前後の車輪は、踏面の端を越えるたびに別々に次の段へ落ちる
       const s = r.s + w.z, base = line(s), floor = on ? tread(s) : base;
       if (!on || snap) { w.y = floor; w.v = 0; w.o *= Math.exp(-12 * dt); continue; }
-      w.v -= 30 * dt; w.y += w.v * dt; if (w.y <= floor) { if (w.v < -1.2) hit = Math.max(hit, -w.v); w.y = floor; w.v = 0; } else if (w.y > floor + 1.2) { w.y = floor + 1.2; w.v = 0; }
-      w.o += ((w.y - base) * k - w.o) * ease(45, dt);
+      w.v -= 30 * fast * fast * dt; w.y += w.v * dt; if (w.y <= floor) { if (w.v < -1.2 * fast) hit = Math.max(hit, -w.v / fast); w.y = floor; w.v = 0; } else if (w.y > floor + 0.9) w.y = floor + 0.9;
+      w.o += ((w.y - base) * k - w.o) * ease(45 * fast, dt);
     }
     return { bump: (axles[0].o + axles[1].o) / 2, nod: Math.max(-0.16, Math.min(0.34, 0.7 * (axles[1].o - axles[0].o) / 0.94)), hit: Math.min(1, hit / 5) };      // 前が落ちると前のめり
   },

@@ -7,6 +7,6 @@
     "test": "node tools/simulate.mjs",
     "difficulty": "node tools/human.mjs",
     "boards": "node tools/boards.mjs",
-    "stairs": "node tools/stairs.mjs"
+    "stairs": "node tools/stairhop.mjs && node tools/stairs.mjs"
   }
 }
