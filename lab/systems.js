@@ -2,7 +2,7 @@
 import { current, line, tread, rnd } from '../src/stairs.js';
 const ease = (k, dt) => 1 - Math.exp(-k * dt), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), Z = 0.47;
 /** 目標の速さを超えたぶんだけ、段に車輪を取られて減速する */
-const hold = (v0, k) => r => Math.max(0, r.v - v0) * k;
+const hold = (v0, k) => r => Math.min(7, Math.max(0, r.v - v0) * k);      // 速く入っても急停止にはしない
 /** 1段ごとに番号が変わったとき true */
 const stepped = (r, w) => { const n = r.stair ? Math.floor(r.s / w) : -1, hit = n !== r.step && n >= 0 && r.step >= 0; r.step = n; return hit; };
 const settle = (r, dt, k = 5) => { r.sway += (0 - r.sway) * ease(k, dt); };
