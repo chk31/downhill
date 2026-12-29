@@ -66,12 +66,10 @@ async function boot() {
   }
   // 空中アクションは、いちど出すまで段差のたびに知らせる
   let knows = false; try { knows = !!localStorage.getItem('downhill.trick'); } catch { /* 保存なし */ } const known = () => { if (knows) return; knows = true; try { localStorage.setItem('downhill.trick', '1'); } catch { /* 保存不可 */ } };
-  let stairTip = false;
   const emit = (e, v) => {
     if (state !== 'ride') return; sfx[e]?.(v);
     if (e === 'save') say('セーフ', 'good'); if (e === 'cut') say('近道', 'good');
     if (e === 'trickOk') say(v.kind === 'flip' ? (v.n > 1 ? `フリップ ×${v.n}` : 'フリップ') : 'グラブ', 'good'); if (e === 'trickMiss') say('回しきれず', 'bad');
-    if (e === 'stair' && !stairTip) { stairTip = true; say('階段：揺れたら反対へ', 'good'); }
     if (e === 'trick') known(); if (e === 'jump' && !knows && !coaching()) say(body.classList.contains('touch') ? '空中でタップ' : '空中で Space', 'good');
     if (e === 'near') { r.nears = (r.nears || 0) + 1; say('ニアミス', 'good'); }
     if (e === 'scrape') { say('接触', 'bad'); kick = 0.5; } if (e === 'land') kick = Math.max(kick, 0.4); if (e === 'cone') { say(track.course.words.cone, 'bad'); kick = 0.35; } if (e === 'bail') { say(v, 'bad'); kick = 1; }
