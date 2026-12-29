@@ -6,8 +6,9 @@ import { buildToge } from './world-toge.js';
 import { buildToge2 } from './world-toge2.js';
 import { buildCity } from './world-city.js';
 import { buildCyber } from './world-cyber.js';
+import { buildArt } from './world-art.js';
 import * as ribbon from './ribbon.js';
-export const BUILD = { toge: buildToge, toge2: buildToge2, soi: buildCity, cyber: buildCyber }, SHARED = new Set([vmat, ribbon.glowMat, ribbon.hazeMat, ribbon.markMat, ribbon.noseMat, ribbon.lineGlow]);
+export const BUILD = { toge: buildToge, toge2: buildToge2, soi: buildCity, cyber: buildCyber, art: buildArt }, SHARED = new Set([vmat, ribbon.glowMat, ribbon.hazeMat, ribbon.markMat, ribbon.noseMat, ribbon.lineGlow]);
 let cur = null;
 export function buildScene(scene, shadow) {
   if (cur) { scene.remove(cur.root); cur.root.traverse(o => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); o.shadow?.dispose?.(); if (o.material && !SHARED.has(o.material)) { o.material.map?.dispose(); o.material.dispose(); } }); }

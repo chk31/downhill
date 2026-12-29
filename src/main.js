@@ -145,7 +145,7 @@ async function boot() {
     pose(dt); rider.update(r, dt, mat); fx.update(r, pos, fwd, dt, P, calm); camera(dt); world.update(pos, fwd); world.tick?.(dt); updateAudio(r, P, !paused && state !== 'title');
     if (toast > 0 && (toast -= dt) <= 0) el('msg').classList.remove('show');
     if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); el('hud').classList.toggle('hot', r.mode === 'ride' && !r.done && overspeed(r, TP) > 0.5); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.p - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
-    tuner.update(r); gl.render(scene, cam);
+    tuner.update(r); const name = world.before?.(gl, scene, cam, r); if (name && state === 'ride' && !paused) say(name); body.classList.toggle('bright', !!world.bright?.()); gl.render(scene, cam);
   }
   resize(); show('title'); cards(); el('loading').remove();
   connect(COURSES.map(c => c.id), () => { best = loadBest(course.id); if (state === 'title') cards(); });

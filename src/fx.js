@@ -30,6 +30,14 @@ function crate(b, i) {
 }
 function bug(b, i) { const c = ['#ff3d5a', '#ffd23e'][i % 2]; b.geo(new THREE.OctahedronGeometry(0.36, 0), T4(0, 0.45, 0), COL(c)); b.box(0.7, 0.07, 0.07, 0, 0.45, 0, '#fff'); b.box(0.07, 0.07, 0.7, 0, 0.45, 0, '#fff'); b.box(0.5, 0.04, 0.5, 0, 0.03, 0, c); }
 
+/** 名画回廊: 車輪のついた絵の具のチューブと、絵の具バケツ */
+const PAINT = ['#d9291c', '#f3cc1e', '#1d4fa3', '#3f9a6a', '#8a5fc0'];
+function tube(b, i) {
+  const c = PAINT[i % 5], X = (r1, r2, l, z, col, n = 10) => b.geo(new THREE.CylinderGeometry(r1, r2, l, n), new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 1, z), COL(col)); X(0.72, 0.72, 2.2, -0.2, '#e9e6dc'); X(0.74, 0.74, 0.9, -0.1, c); X(0.34, 0.72, 0.4, 1.1, '#cfccc2'); X(0.36, 0.36, 0.45, 1.5, '#2b2833', 8); b.box(1.7, 0.7, 0.16, 0, 1, -1.35, '#cfccc2');
+  for (const x of [-0.6, 0.6]) for (const z of [-0.9, 0.8]) b.box(0.18, 0.5, 0.5, x, 0.25, z, '#2b2833');
+}
+function bucket(b, i) { const c = PAINT[(i * 2) % 5]; b.geo(new THREE.CylinderGeometry(0.27, 0.23, 0.46, 9), T4(0, 0.23, 0), COL('#d8d6d0')); b.geo(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 9), T4(0, 0.47, 0), COL(c)); for (const [x, z, h] of [[0.25, 0.05, 0.28], [-0.14, -0.21, 0.36], [0.05, -0.25, 0.2]]) b.box(0.1, h, 0.07, x, 0.47 - h / 2, z, c); }
+
 export class Fx {
   constructor(scene) {
     this.scene = scene; this.cars = []; this.cones = [];
@@ -48,8 +56,8 @@ export class Fx {
   setCourse(r) {
     for (const m of [...this.cars, ...this.cones]) { this.scene.remove(m); m.geometry.dispose(); }
     const id = track.course.id, cyber = id === 'cyber', mesh = (b, mat = vmat) => { const m = new THREE.Mesh(b.geometry(), mat); m.castShadow = m.receiveShadow = true; m.visible = false; this.scene.add(m); return m; };
-    this.cars = r.cars.map((c, i) => { const b = new Builder(); (cyber ? packet : id === 'soi' ? (c.small ? scooter : tuktuk) : car)(b, i); const m = mesh(b, cyber ? glowMat : vmat); m.scale.setScalar(1.05); return m; });
-    this.cones = r.cones.map((c, i) => { const b = new Builder(); (cyber ? bug : id === 'soi' ? crate : cone)(b, i); const m = mesh(b, cyber ? glowMat : vmat); m.scale.setScalar(1.25); return m; });
+    this.cars = r.cars.map((c, i) => { const b = new Builder(); (id === 'art' ? tube : cyber ? packet : id === 'soi' ? (c.small ? scooter : tuktuk) : car)(b, i); const m = mesh(b, cyber ? glowMat : vmat); m.scale.setScalar(1.05); return m; });
+    this.cones = r.cones.map((c, i) => { const b = new Builder(); (id === 'art' ? bucket : cyber ? bug : id === 'soi' ? crate : cone)(b, i); const m = mesh(b, cyber ? glowMat : vmat); m.scale.setScalar(1.25); return m; });
     this.petals.material.color.set(cyber ? '#7df6ff' : id === 'soi' ? '#ffb27a' : id === 'toge2' ? '#f08a3c' : '#ffc4d4'); this.petals.material.emissive.set(cyber ? '#37b8d8' : id === 'soi' ? '#a8522a' : id === 'toge2' ? '#8a3a1c' : '#7a3a48'); this.base = cyber ? 0.7 : id === 'soi' ? 0.15 : id === 'toge2' ? 0.6 : 0.12;
     this.smoke.material.color.set(cyber ? '#8ff4ff' : '#fff6ea'); this.markMat.color.set(cyber ? '#5ff6ff' : '#23242c'); this.markMat.opacity = cyber ? 0.75 : 0.38; this.reset();
   }

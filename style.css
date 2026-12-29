@@ -95,3 +95,7 @@ summary{font-weight:900;font-size:17px;padding:12px 0 8px;cursor:pointer;border-
 .switch input{appearance:none;flex:none;width:52px;height:30px;margin:0;border-radius:15px;background:#8c9a9b;position:relative;cursor:pointer;transition:background .15s}
 .switch input::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .15s}
 .switch input:checked{background:var(--red)}.switch input:checked::after{transform:translateX(22px)}
+/* 名画回廊の白い世界では、文字を濃くする */
+.bright #hud{color:var(--ink);text-shadow:0 0 6px #fff,0 0 14px #fff}.bright #coach{color:#fff6e3;text-shadow:none}.bright .hot .spd b,.bright #msg.bad{color:var(--red)}
+/* コースが奇数のとき、最後の1枚を横いっぱいに */
+#courses button:last-child:nth-child(odd){grid-column:1/-1}@media(max-height:480px){#courses{grid-template-columns:repeat(5,minmax(0,1fr))}#courses button:last-child:nth-child(odd){grid-column:auto}}
