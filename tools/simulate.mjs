@@ -13,7 +13,7 @@ console.log(`length ${T.len}m  x ${mm(T.x)}  y ${mm(T.y)}  z ${mm(T.z)}  minR ${
 check(sep > (C.id === 'soi' ? 30 : 38), `道同士の最小間隔 ${sep.toFixed(0)}m (s=${at})`);
 check([...T.grade].slice(0, T.n - RUN()).every(g => g > 0.03), '全区間が下り'); function RUN() { return 120; }
 function run(P, hz, input = botInput) {
-  const r = newRun(), log = {}; let t = 0, sum = 0; const why = [];
+  const r = newRun(), log = {}; r.seed = 1; let t = 0, sum = 0; const why = [];
   while (!r.done && t < 400) { step(r, input(r, P), P, 1 / hz, (e, v) => { log[e] = (log[e] || 0) + 1; if (e === 'bail' || e === 'scrape') why.push(`${v}@${r.s | 0}`); }); t += 1 / hz; sum += r.v / hz; if (!isFinite(r.x + r.v + r.dir)) break; }
   return { done: r.done, time: +r.time.toFixed(2), top: +(r.top * 3.6).toFixed(0), avg: +(sum / t * 3.6).toFixed(0), misses: r.misses, flow: +r.flow.toFixed(2), log, why };
 }

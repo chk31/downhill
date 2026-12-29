@@ -38,5 +38,5 @@ export function botInput(r, P, useCut = false) {
     return { steer: dir * Math.min(1, T / (part + P.tiltDig)), tuck: 0, brake: 0, dig: 1 };
   }
   const ff = 0.45 * r.f.k * r.v * r.v * (1 - follow(P, 'assist')) / gripAt(r.f, P);   // カーブで外へ流れる分を先に当てる
-  return { steer: Math.max(-lim, Math.min(lim, ff - e * 4)), tuck: brake || over > 0 || tight ? 0 : 1, brake, dig: 0 };
+  return { steer: Math.max(-lim, Math.min(lim, ff - e * 4 - (r.stair ? r.sway * P.stairSway : 0))), tuck: brake || over > 0 || tight ? 0 : 1, brake, dig: 0 };
 }

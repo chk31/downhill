@@ -1,6 +1,6 @@
 import * as THREE from '../lib/three.module.min.js';
 import { P, loadParams } from './params.js';
-import { track, frame, locate, surfaceY, rideY, sideType, START, setCourse } from './track.js';
+import { track, DS, frame, locate, surfaceY, rideY, sideType, START, setCourse } from './track.js';
 import { COURSES } from './courses.js';
 import { newRun, step, place, overspeed } from './physics.js';
 import { botInput } from './bot.js';
@@ -66,10 +66,12 @@ async function boot() {
   }
   // 空中アクションは、いちど出すまで段差のたびに知らせる
   let knows = false; try { knows = !!localStorage.getItem('downhill.trick'); } catch { /* 保存なし */ } const known = () => { if (knows) return; knows = true; try { localStorage.setItem('downhill.trick', '1'); } catch { /* 保存不可 */ } };
+  let stairTip = false;
   const emit = (e, v) => {
     if (state !== 'ride') return; sfx[e]?.(v);
     if (e === 'save') say('セーフ', 'good'); if (e === 'cut') say('近道', 'good');
     if (e === 'trickOk') say(v.kind === 'flip' ? (v.n > 1 ? `フリップ ×${v.n}` : 'フリップ') : 'グラブ', 'good'); if (e === 'trickMiss') say('回しきれず', 'bad');
+    if (e === 'stair' && !stairTip) { stairTip = true; say('階段：揺れたら反対へ', 'good'); }
     if (e === 'trick') known(); if (e === 'jump' && !knows && !coaching()) say(body.classList.contains('touch') ? '空中でタップ' : '空中で Space', 'good');
     if (e === 'near') { r.nears = (r.nears || 0) + 1; say('ニアミス', 'good'); }
     if (e === 'scrape') { say('接触', 'bad'); kick = 0.5; } if (e === 'land') kick = Math.max(kick, 0.4); if (e === 'cone') { say(track.course.words.cone, 'bad'); kick = 0.35; } if (e === 'bail') { say(v, 'bad'); kick = 1; }
@@ -111,19 +113,27 @@ async function boot() {
     const py = pos.y - bump - r.air * 0.45; cp.y = Math.max(py + dist * gradeS * Math.cos(yaw + orbit - r.f.h), Math.abs(cf.lat) < 8 ? surfaceY(cf, cf.lat) : pos.y) + P.camHeight * low;
     cam.position.copy(cp); look.set(pos.x + Math.sin(yaw) * 9, py + 1.05 - gradeS * 9 * P.camPitch * (track.course.pitch ?? 1), pos.z + Math.cos(yaw) * 9); if (orbit) look.lerp(pos.clone().setY(pos.y + 1), Math.min(1, Math.abs(orbit) * 1.4)); cam.up.set(0, 1, 0); cam.lookAt(look);
     latS += (r.lean * Math.min(1, r.v / 15) - latS) * e(5); roll = -latS * P.camRoll * (calm ? 0 : 1); cam.rotateZ(roll);
-    kick = Math.max(0, kick - dt * 2.2); const sh = calm ? 0 : (P.shake * sp ** 3 * 0.012 + kick * 0.05 + (r.stair && r.mode === 'ride' ? 0.009 * P.stairShake * Math.min(1, r.v / 14) : 0) + r.wobble * 0.012) * (paused ? 0 : 1); cam.rotateX(Math.sin(tt * 47) * sh); cam.rotateY(Math.sin(tt * 39 + 1) * sh);
+    kick = Math.max(0, kick - dt * 2.2); const sh = calm ? 0 : (P.shake * sp ** 3 * 0.012 + kick * 0.05 + (r.stair && r.mode === 'ride' ? 0.006 * P.stairShake * Math.min(1, r.v / 14) : 0) + r.wobble * 0.012) * (paused ? 0 : 1); cam.rotateX(Math.sin(tt * 47) * sh); cam.rotateY(Math.sin(tt * 39 + 1) * sh);
     fov += ((state === 'title' ? 62 : P.fovMin + (P.fovMax - P.fovMin) * sp ** 1.3) - fov) * e(4); const v = cam.aspect < 0.8 ? Math.min(105, fov * 1.12) : fov; if (Math.abs(cam.fov - v) > 0.01) { cam.fov = v; cam.updateProjectionMatrix(); }
     // ゴールの札が出たら、札のない側へ人物を寄せる
     const on = state === 'result', w = el('stage').clientWidth, h = el('stage').clientHeight, wide = w > h * 1.05; sideX += ((on && wide ? 0.2 : 0) - sideX) * e(4); sideY += ((on && !wide ? 0.19 : 0) - sideY) * e(4);
     if (sideX + sideY > 0.002) cam.setViewOffset(w, h, w * sideX, h * sideY, w, h); else if (cam.view?.enabled) cam.clearViewOffset();
     snap = false;
   }
-  let bump = 0, stepN = 0;
+  let bump = 0; const axles = [{ z: 0.47, y: 0, v: 0, o: 0 }, { z: -0.47, y: 0, v: 0, o: 0 }];
   let tiltG = 0.08, tiltB = 0;      // 道を乗り換えたときに体が一瞬で傾かないようにならす
   function pose(dt) {
     const q = snap ? 1 : 1 - Math.exp(-14 * dt); tiltG += (r.f.grade - tiltG) * q; tiltB += (r.f.bank - tiltB) * q;
-    const st = r.stair && r.mode === 'ride', n = Math.floor(r.s); bump = st ? Math.abs(Math.sin(r.s * Math.PI)) * 0.1 * Math.min(1.5, P.stairShake) : 0; if (st && n !== stepN && state === 'ride' && !paused) sfx.step(); stepN = n;
-    const air = Math.min(1, r.air * 2.5), gr = tiltG * (1 - air * 0.75) + (st ? Math.sin(r.s * 2 * Math.PI) * 0.09 * P.stairShake * (calm ? 0.3 : 1) : 0);
+    const st = r.stair && r.mode === 'ride' && r.air <= 0, sm = Math.min(1.2, P.stairShake) * (calm ? 0.3 : 1); let hit = 0;
+    for (const w of axles) {      // 前後の車輪は、踏面の端を越えるたびに別々に次の段へ落ちる
+      const s = r.s + w.z, i = Math.max(0, Math.min(track.y.length - 2, Math.floor(s / DS))), line = track.y[i] + (track.y[i + 1] - track.y[i]) * (s / DS - i), floor = st && track.stair[i] ? (track.y[i] + track.y[i + 1]) / 2 : line;
+      if (!st || snap) { w.y = floor; w.v = 0; w.o *= Math.exp(-12 * dt); continue; }
+      w.v -= 30 * dt; w.y += w.v * dt; if (w.y <= floor) { if (w.v < -1.2) hit = Math.max(hit, -w.v); w.y = floor; w.v = 0; } else if (w.y > floor + 1.2) { w.y = floor + 1.2; w.v = 0; }
+      w.o += ((w.y - line) * sm - w.o) * (1 - Math.exp(-45 * dt));
+    }
+    bump = (axles[0].o + axles[1].o) / 2; const nod = Math.max(-0.16, Math.min(0.34, 0.7 * (axles[1].o - axles[0].o) / (axles[0].z - axles[1].z)));      // 前が落ちると前のめり
+    if (hit && state === 'ride' && !paused) { sfx.step(Math.min(1, hit / 5)); kick = Math.max(kick, 0.3 * sm * Math.min(1, hit / 5)); }
+    const air = Math.min(1, r.air * 2.5), gr = tiltG * (1 - air * 0.75) + nod;
     pos.set(r.x, rideY(r) - (r.fall ? 9 * r.bail * r.bail : 0) + r.air + bump, r.z); const slopeAt = h => { const a = -(h - r.f.h); return -gr * Math.cos(a) - tiltB * Math.sin(a); };
     const h = r.dir - r.beta; fwd.set(Math.sin(h), slopeAt(h), Math.cos(h)).normalize(); left.set(Math.cos(h), slopeAt(h + Math.PI / 2), -Math.sin(h)).normalize(); up.crossVectors(fwd, left).normalize(); left.crossVectors(up, fwd);
     mat.makeBasis(left, up, fwd).scale(new THREE.Vector3(1.12, 1.12, 1.12)).setPosition(pos); fwd.set(Math.sin(r.dir), 0, Math.cos(r.dir));

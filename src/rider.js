@@ -30,7 +30,7 @@ export class Rider {
     this.gF = mesh(glove, this.body); this.gB = mesh(glove, this.body); this.fF = mesh(shoe, this.body); this.fB = mesh(shoe, this.body);
     this.head = mesh(b => { b.geo(new THREE.IcosahedronGeometry(0.175, 1), new THREE.Matrix4().makeScale(1, 0.98, 1.12), new THREE.Color('#e4573a')); b.box(0.26, 0.1, 0.09, 0, -0.01, 0.155, '#26303f'); b.box(0.07, 0.03, 0.34, 0, 0.165, -0.02, '#fff3da'); b.box(0.2, 0.09, 0.15, 0, -0.14, 0.06, '#f0c29c'); }, this.body);
     this.scarf = Array.from({ length: 5 }, (_, i) => limb(0.13 - i * 0.012, i % 2 ? '#fff3da' : '#1f8a8c', 0.13)); this.scarf.forEach(s => s.castShadow = false);
-    this.w = { stand: 1, tuck: 0, toe: 0, heel: 0, push: 0 }; this.J = Object.fromEntries(NAMES.map(n => [n, V()])); this.t = 0; this.lean = 0; this.grab = 0; this.goal = 0; this.up = 0; this.tilt = 0; this.limit = 32; this.spin = 0;
+    this.w = { stand: 1, tuck: 0, toe: 0, heel: 0, push: 0 }; this.J = Object.fromEntries(NAMES.map(n => [n, V()])); this.t = 0; this.lean = 0; this.grab = 0; this.goal = 0; this.up = 0; this.tilt = 0; this.sway = 0; this.limit = 32; this.spin = 0;
   }
   seg(m, a, b, sx = 1) { const d = V().subVectors(b, a), l = d.length() || 1e-3; m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(V(0, 1, 0), d.divideScalar(l)); m.scale.y = l; }
   ik(up, lo, a, b, l1, l2, pole) {
@@ -43,10 +43,11 @@ export class Rider {
     const pushing = r.push * (1 - sl), tk = r.tuck * (1 - sl) * (1 - pushing), T = { toe: r.beta > 0 ? sl : 0, heel: r.beta < 0 ? sl : 0, tuck: tk, push: pushing }; T.stand = Math.max(0, 1 - sl - tk - pushing);
     for (const k in w) w[k] += (T[k] - w[k]) * e;
     const J = this.J; for (const n of NAMES) { J[n].set(0, 0, 0); for (const k in w) { const p = POSE[k][n]; J[n].x += p[0] * w[k]; J[n].y += p[1] * w[k]; J[n].z += p[2] * w[k]; } }
-    const fly = Math.min(1, r.air * 3), crouch = 0.16 * fly + 0.34 * r.land + (r.stair ? 0.08 : 0) + 0.13 * Math.abs(r.lean) * w.stand + r.wobble * 0.1, sh = r.wobble * 0.09, bob = Math.sin(t * 31) * 0.006 * Math.min(1, r.v / 25);
+    const fly = Math.min(1, r.air * 3), crouch = 0.16 * fly + 0.34 * r.land + (r.stair ? 0.12 : 0) + 0.13 * Math.abs(r.lean) * w.stand + r.wobble * 0.1, sh = r.wobble * 0.09, bob = Math.sin(t * 31) * 0.006 * Math.min(1, r.v / 25);
     for (const n of ['hip', 'chest', 'head']) { J[n].y += bob - crouch; J[n].x += Math.sin(t * 19) * sh * (n === 'hip' ? 0.4 : 1); }
     for (const n of ['hf', 'hb']) { J[n].y += 0.32 * fly * (1 - w.tuck); J[n].z *= 1 + 0.35 * fly * (1 - w.tuck); }
     J.hf.y += Math.sin(t * 17) * sh * 2 + 0.25 * w.stand * Math.abs(r.lean); J.hb.y += Math.cos(t * 15) * sh * 2 + 0.2 * w.stand * Math.abs(r.lean);
+    { const q = Math.min(1, Math.abs(this.sway) * 1.3) * w.stand; J.hf.y += 0.3 * q; J.hb.y += 0.3 * q; J.hf.x *= 1 + 0.4 * q; J.hb.x *= 1 + 0.4 * q; }      // 腕を広げてつり合いを取る
     const F = V(0, 0.125, 0.25), B = V(0, 0.125, -0.26), ph = t * 7;
     // 空中アクションとゴールのポーズ。0→1 で混ぜる
     const tr = r.mode === 'ride' && r.air > 0 ? r.trick : null, to = (v, g, s) => v + (g - v) * (1 - Math.exp(-s * dt));
@@ -58,9 +59,9 @@ export class Rider {
     if (w.push > 0.02) { F.z -= 0.05 * w.push; B.lerp(V(-0.26, Math.max(0.02, Math.sin(ph) * 0.3 + 0.1), 0.05 + Math.cos(ph) * 0.5), Math.min(1, w.push * 1.3)); }
     if (r.brake > 0.02) { B.lerp(V(-0.28, 0.02, 0.08), r.brake); J.hip.y -= 0.09 * r.brake; }
     // 傾き: カーブの内側へ体ごと倒す
-    this.lean += (r.lean * Math.min(1, r.v / 12) * (1 - sl * 0.6) - this.lean) * e; const wob = Math.sin(t * 23) * r.wobble * 0.13;
+    this.lean += (r.lean * Math.min(1, r.v / 12) * (1 - sl * 0.6) - this.lean) * e; const wob = Math.sin(t * 23) * r.wobble * 0.13; this.sway += ((r.stair ? r.sway : 0) - this.sway) * e;
     this.tilt += (Math.min(1.4, Math.abs(r.tilt) / this.limit) * Math.sign(r.tilt) * Math.min(1, r.v / 8) * (1 - sl * 0.7) - this.tilt) * e;
-    this.body.rotation.z = this.lean * 0.36 + this.tilt * 0.12 + wob; this.board.rotation.z = this.tilt * 0.34 + wob * 0.5; this.board.rotation.y = wob;
+    this.body.rotation.z = this.lean * 0.36 + this.tilt * 0.12 + wob + this.sway * 0.34; this.board.rotation.z = this.tilt * 0.34 + wob * 0.5 + this.sway * 0.26; this.board.rotation.y = wob;
     const pF = V(-0.8, 0.2, 0.7), pB = V(-0.7, 0.2, -0.25); if (w.push > 0.5 || r.brake > 0.5) pB.set(-0.4, 0, 1);
     if (gb > 0.01) { pF.lerp(V(-0.5, 0.5, 1), gb); pB.lerp(V(0.5, 0.5, 1), gb); }      // ひざが板の絵に重ならないように
     const hip = J.hip, hF = hip.clone().add(V(0, -0.03, 0.1)), hB = hip.clone().add(V(0, -0.03, -0.1));

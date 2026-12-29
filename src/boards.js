@@ -14,7 +14,7 @@ export const BOARD_LIST = [
     mul: { slideFriction: 0.45, slideTurn: 1.4, slideIn: 1.5, slideOut: 1.3, flowGain: 1.8, flowCut: 1.7, grip: 0.92 }, add: { slideTilt: -6, slideEnd: -4, slideAngle: 8 },
     shape: [[0, -0.6], [0.1, -0.6], [0.128, -0.53], [0.095, -0.47], [0.095, -0.37], [0.135, -0.3], [0.135, 0.3], [0.095, 0.37], [0.095, 0.47], [0.128, 0.53], [0.1, 0.6], [0, 0.6]], lift: () => 0, truck: 0.42, wheel: 0.045, color: '#ffc247' },
   { id: 'trick', name: 'トリック', lead: '高く跳び、空中で大きく動ける。技が決まるたびにFLOWがどっと増える。', good: 'ジャンプ・空中・階段・こぎ出し', bad: '最高速と、高速での安定',
-    mul: { jumpPop: 2, jumpGravity: 0.78, airShift: 2, airControl: 1.4, trickPop: 1.4, trickFlow: 2.2, landWobble: 0.25, stairWobble: 0.15, stairDrag: 0.2, pushAccel: 1.8, dragTuck: 1.22, dragStand: 1 }, add: { wobbleStart: -3, airEdge: 1 },
+    mul: { jumpPop: 2, jumpGravity: 0.78, airShift: 2, airControl: 1.4, trickPop: 1.4, trickFlow: 2.2, landWobble: 0.25, stairWobble: 0.4, stairSway: 0.6, stairDrag: 0.2, pushAccel: 1.8, dragTuck: 1.22, dragStand: 1 }, add: { wobbleStart: -3, airEdge: 1 },
     shape: [[0, -0.5], [0.06, -0.49], [0.105, -0.41], [0.112, -0.3], [0.112, 0.3], [0.105, 0.41], [0.06, 0.49], [0, 0.5]], lift: z => Math.max(0, Math.abs(z) - 0.33) * 0.6, truck: 0.27, wheel: 0.034, color: '#fff3da' },
 ];
 export const boardOf = id => BOARD_LIST.find(b => b.id === id) || BOARD_LIST[0];

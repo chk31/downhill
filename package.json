@@ -6,6 +6,7 @@
     "start": "python3 -m http.server 8080",
     "test": "node tools/simulate.mjs",
     "difficulty": "node tools/human.mjs",
-    "boards": "node tools/boards.mjs"
+    "boards": "node tools/boards.mjs",
+    "stairs": "node tools/stairs.mjs"
   }
 }

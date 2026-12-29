@@ -1,5 +1,5 @@
 // 走りの本体。描画に依存しないので node でも回せる (tools/simulate.mjs)
-import { track, frame, locate, overrun, sideType, beside, rideY, progress, cutAt, START } from './track.js';
+import { track, DS, frame, locate, overrun, sideType, beside, rideY, progress, cutAt, START } from './track.js';
 import { follow } from './params.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const ease = (r, dt) => 1 - Math.exp(-r * dt);
@@ -23,7 +23,7 @@ export function newRun(s = START, v = 5) {
   return {
     x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s, p: progress(s), cuts: 0, lat, idx: f.i, f,
     lean: 0, beta: 0, tuck: 0, brake: 0, push: 0, sliding: false, tilt: 0, deep: 0, drift: 0, save: 0, slideDir: 1, wobble: 0, flow: 0, latAcc: 0, acc: 0,
-    trick: null, tricks: 0, tryIn: { dig: true, dir: 0 }, held: false, air: 0, y: 0, vy: 0, airT: 0, land: 0, stair: false, aid: 1,
+    trick: null, tricks: 0, tryIn: { dig: true, dir: 0 }, held: false, air: 0, y: 0, vy: 0, airT: 0, land: 0, stair: false, step: -1, sway: 0, swayTo: 0, swayN: 0, seed: 1 + Math.floor(Math.random() * 2e9), aid: 1,
     mode: 'ride', bail: 0, safe: 0, off: false, time: 0, misses: 0, top: 0, near: 0, dist: 0, splits: [], started: false, done: false,
     cars: C.cars.map(c => ({ trig: c[0], ahead: c[1], v: c[2], on: false, gone: false, s: 0, lat: 0, side: c[2] > 0 ? -1 : 1, passed: false, small: frame(c[0] + c[1]).half < 4 })),
     cones: C.cones.flatMap(([cs, a, b, n]) => Array.from({ length: n }, (_, i) => ({ s: cs + i * 2.2, lat: (a + (b - a) * i / (n - 1)) * frame(cs + i * 2.2).half / 4.6, hit: false, passed: false }))),
@@ -32,7 +32,7 @@ export function newRun(s = START, v = 5) {
 
 export function place(r, s, v) {
   const f = frame(s), lat = -0.26 * f.half;
-  Object.assign(r, { x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s: f.s, p: progress(f.s), lat, idx: f.i, f, lean: 0, beta: 0,
+  Object.assign(r, { step: -1, sway: 0, swayTo: 0, x: f.x - Math.cos(f.h) * lat, z: f.z + Math.sin(f.h) * lat, dir: f.h, v, s: f.s, p: progress(f.s), lat, idx: f.i, f, lean: 0, beta: 0,
     sliding: false, tilt: 0, deep: 0, drift: 0, save: 0, wobble: 0, mode: 'ride', bail: 0, fall: false, air: 0, land: 0, safe: 1.5 });
 }
 
@@ -73,7 +73,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
   const v = Math.max(r.v, 0.1), maxB = P.slideAngle * Math.PI / 180, goal = steer * (carveTilt(r.v, P) + P.tiltDig * dig);
   r.tilt += (goal - r.tilt) * ease(goal * r.tilt >= 0 && Math.abs(goal) > Math.abs(r.tilt) ? P.tiltRate : P.tiltBack, dt);
   r.deep += (dig * Math.abs(steer) - r.deep) * ease(8, dt);
-  if (!r.sliding && !flying && !r.land && Math.abs(r.tilt) >= P.slideTilt && r.v > P.slideMin) { r.sliding = true; r.slideDir = Math.sign(r.tilt); emit('slide'); }
+  if (!r.sliding && !flying && !r.land && (!r.stair || r.deep > 0.2) && Math.abs(r.tilt) >= P.slideTilt && r.v > P.slideMin) { r.sliding = true; r.slideDir = Math.sign(r.tilt); emit('slide'); }
   else if (r.sliding && (r.tilt * r.slideDir < P.slideEnd || r.v < P.slideMin * 0.6)) r.sliding = false;
   const depth = clamp((Math.abs(r.tilt) - P.slideEnd) / Math.max(1, P.tiltCarve + P.tiltSpeed + P.tiltDig - P.slideEnd), 0, 1);
   let turn = 0;                               // 右向きの旋回速度 rad/s
@@ -101,6 +101,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
     const mix = aid('slideAssist') * full(P.slipAssist) * Math.min(1, Math.abs(sb) / 0.5);  // 板が横を向くにつれて補助へ移る
     turn = manual + (auto - manual) * mix;
   } else turn = carve + cap * Math.sign(sb) * (1 - aid('slideAssist')) + guide;
+  if (r.stair) turn += r.sway * P.stairSway * Math.min(1, v / 8) * Math.min(P.turnRate, gripAt(f, P) * P.stairGrip / v);      // 段にはじかれて、体重の移動と同じように進路が曲がる
   if (flying) turn = turn * P.airControl + r.aid * f.k * r.v * (1 - P.airControl);      // 空中では道なりに流れる
   r.dir -= turn * dt; r.latAcc = turn * r.v;
 
@@ -119,13 +120,13 @@ export function step(r, inp, P, dt, emit = () => {}) {
   // 空中では、体重をかけた側へ流れる。向きは変わらないので着地は乱れない
   r.drift += ((flying ? steer * P.airShift : 0) - r.drift) * ease(flying ? 7 : 14, dt); if (r.drift) { r.x -= Math.cos(r.dir) * r.drift * dt; r.z += Math.sin(r.dir) * r.drift * dt; }
   const s0 = r.s, g0 = f.grade; move(r, dt); fork(r, emit); jump(r, P, dt, s0, g0, emit);
-  if (r.stair && r.wobble < 0.8) r.wobble = Math.min(0.8, r.wobble + dt * P.stairWobble * (r.v / 20) * (0.6 + Math.abs(r.lean)));
+  stairs(r, P, dt, emit);
 
   // ---- ふらつき ----
   const over = Math.max(0, r.v - P.wobbleStart) / 10;
   r.wobble += dt * (P.wobbleGain * over * (1 - r.tuck) * (0.4 + Math.abs(r.lean)) + (r.off ? P.offroadWobble * r.v : 0) - P.wobbleDecay * (r.off ? 0 : 1 + r.brake + Math.abs(sb)) * (r.tuck > 0.5 || over === 0 || r.sliding ? 1 : 0.15));
   r.wobble = clamp(r.wobble, 0, 1);
-  if (r.wobble >= 1) return crash(r, P, emit, r.off ? '路肩でバランスを崩した' : 'スピードウォブル');
+  if (r.wobble >= 1) return crash(r, P, emit, r.off ? '路肩でバランスを崩した' : r.stair ? '階段でバランスを崩した' : 'スピードウォブル');
 
   // ---- レール・壁 ----
   const side = Math.sign(r.lat) || 1, { gone, type, h: wh } = overrun(r);
@@ -151,6 +152,21 @@ export function step(r, inp, P, dt, emit = () => {}) {
   if (!r.started && r.p > START + 6) { r.started = true; emit('start'); }
   for (let i = r.splits.length; i < 3 && r.p > START + (track.finish - START) * (i + 1) / 4; i++) { r.splits.push(r.time); emit('split', i); }
   if (!r.done && r.p >= track.finish) { r.done = true; emit('finish'); }
+}
+
+/** 階段。1段降りるごとに、押される向きと強さを抽選する。反対へ体重をかければ打ち消せて、放っておくとふらつきがたまる */
+function stairs(r, P, dt, emit) {
+  if (r.stair) {
+    const rnd = () => (r.seed = r.seed * 16807 % 2147483647) / 2147483647, n = Math.floor(r.s / DS);
+    if (n !== r.step) {
+      if (r.step < 0) { r.swayTo = 0; r.swayN = 2; emit('stair'); }      // 最初の2段は押されない
+      r.step = n; r.sway += (rnd() - 0.5) * 0.3 * Math.min(1, P.stairSway * 2);
+      if (--r.swayN < 0) { const side = r.swayTo && rnd() > 0.3 ? -Math.sign(r.swayTo) : rnd() < 0.5 ? -1 : 1; r.swayTo = side * (0.65 + 0.35 * rnd()); r.swayN = Math.round((0.8 + 0.7 * rnd()) * r.v / DS); }      // 0.8〜1.5秒おきに変わる
+    }
+    const need = r.f.k * r.v / Math.min(P.turnRate, gripAt(r.f, P) * P.stairGrip / Math.max(r.v, 1)), side = Math.sign(r.sway), net = Math.abs(r.sway) * P.stairSway + (r.lean - need) * side;      // カーブに要る分を除いて、押された側へ残っている傾き。打ち消しすぎは進路がずれるだけ
+    r.wobble = Math.max(0, r.wobble + dt * (net > 0.15 ? P.wobbleDecay + P.stairWobble * Math.min(1.2, r.v / 12) * Math.min(1, net * 1.6) : -P.stairCalm));
+  } else { r.step = -1; r.swayTo = 0; }
+  r.sway += (r.swayTo - r.sway) * ease(5, dt);
 }
 
 /** 裏道へ入る途中か。本線の路面から裏道側へ出てから、2本の道が離れきるまで */

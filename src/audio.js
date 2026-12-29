@@ -19,6 +19,6 @@ function blip(freq, to_, dur, vol, type = 'sine') { if (!ctx) return; const o = 
 export const sfx = {
   near: () => { blip(520, 1040, 0.22, 0.22); blip(780, 1560, 0.3, 0.12); }, scrape: () => { blip(300, 90, 0.25, 0.4, 'sawtooth'); blip(1900, 700, 0.16, 0.14, 'square'); }, cone: () => blip(240, 80, 0.18, 0.5, 'triangle'),
   trick: k => k === 'flip' ? blip(420, 1500, 0.2, 0.2, 'triangle') : blip(300, 760, 0.16, 0.2, 'triangle'), trickOk: () => { blip(660, 1320, 0.2, 0.24); blip(990, 1980, 0.26, 0.12); }, trickMiss: () => blip(260, 110, 0.2, 0.3, 'sawtooth'),
-  jump: () => blip(180, 420, 0.16, 0.2), land: () => { blip(170, 55, 0.16, 0.7, 'triangle'); blip(900, 200, 0.05, 0.12, 'square'); }, step: () => blip(230 + Math.random() * 60, 90, 0.045, 0.32, 'triangle'),
+  jump: () => blip(180, 420, 0.16, 0.2), land: () => { blip(170, 55, 0.16, 0.7, 'triangle'); blip(900, 200, 0.05, 0.12, 'square'); }, step: (k = 1) => { blip(150 + Math.random() * 50, 48, 0.09, 0.25 + 0.4 * k, 'triangle'); blip(760 + Math.random() * 240, 180, 0.03, 0.05 + 0.09 * k, 'square'); },
   bail: () => { blip(150, 40, 0.5, 0.8, 'triangle'); blip(420, 60, 0.35, 0.25, 'sawtooth'); }, split: () => { blip(660, 662, 0.18, 0.22); setTimeout(() => blip(990, 992, 0.3, 0.22), 110); }, finish: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => blip(f, f * 1.002, 0.6, 0.25), i * 120)),
 };

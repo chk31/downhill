@@ -36,9 +36,11 @@ export function path(st, a, b, cut, look = {}) {
       for (const s of [-1, 1]) if (hash(i >> 3, s) < 0.72) st.r(st.mark, i, j, s * (w - 0.24), 0.02, s * (w - 0.12), 0.02, C('#ddd6c4'));     // かすれた外側線
       if (hash(i, 51) < 0.12) st.r(st.mark, i, i + 0.8, -1, 0.015, 0.6, 0.015, C('#4f4d51'));
       if (Math.abs(T.k[i]) > 0.02 && i % 4 === 0) for (const s of [-1, 1]) st.r(st.mark, i, i + 0.45, s * 0.6, 0.02, s * 1.7, 0.02, C('#e9e2d0'));
-    } else if (T.stair[i]) for (let k = 0; k < 2; k++) {
-      const q = i + k / 2, W = w + e + 0.1, by = at(q + 0.25, 0, 0).y, lo = at(q + 0.75, 0, 0).y - by, L = (u, l, y) => level(by, u, l, y);
-      st.road.quad(L(q, -W, 0), L(q + 0.5, -W, 0), L(q + 0.5, W, 0), L(q, W, 0), pick(STONE, i, k)); st.road.quad(L(q + 0.5, -W, 0), L(q + 0.5, W, 0), L(q + 0.5, W, lo), L(q + 0.5, -W, lo), C('#5d564f')); st.nose.quad(L(q + 0.43, -W, 0.012), L(q + 0.5, -W, 0.012), L(q + 0.5, W, 0.012), L(q + 0.43, W, 0.012), C('#e0d8c6'));
+    } else if (T.stair[i]) {              // 1段 = 奥行き2m
+      const W = w + e + 0.1, top = q => (T.y[q] + T.y[q + 1]) / 2, y0 = top(i), lo = T.stair[j] ? top(j) : T.y[j], L = (u, l, y) => level(y, u, l, 0);
+      for (let k = 0; k < 3; k++) { const a = -W + 2 * W * k / 3, b = a + 2 * W / 3; st.road.quad(L(i, a, y0), L(j, a, y0), L(j, b, y0), L(i, b, y0), pick(STONE, i, k)); }
+      st.road.quad(L(j, -W, y0), L(j, W, y0), L(j, W, lo - 0.02), L(j, -W, lo - 0.02), C('#5d564f')); if (!T.stair[i - 1]) st.road.quad(L(i, -W, T.y[i]), L(i, W, T.y[i]), L(i, W, y0), L(i, -W, y0), C('#5d564f'));
+      st.nose.quad(L(i + 0.94, -W, y0 + 0.012), L(j, -W, y0 + 0.012), L(j, W, y0 + 0.012), L(i + 0.94, W, y0 + 0.012), C('#e0d8c6'));
     } else {
       const pal = z === 'steps' ? STONE : DIRT; const N = near ? 2 : 1; for (let k = 0; k < 3 * N; k++) st[near ? 'u' : 'r'](st.road, i, j, -w - e + (w + e) * 2 * k / 3 / N, yo, -w - e + (w + e) * 2 * (k + 1) / 3 / N, yo, pick(pal, i + ((k / N) | 0) * 13, (k / N) | 0));
       if (z === 'trail') for (const l of [-0.45, 0.45]) if (!over(l)) st.r(st.mark, i, j, l - 0.13, yo + 0.015, l + 0.13, yo + 0.015, C('#7d5d40'));
