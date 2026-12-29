@@ -18,7 +18,7 @@
     <h1>ダウンヒル</h1>
     <div id="courses" role="group" aria-label="コース"></div>
     <p class="lead" id="lead"></p>
-    <div class="go"><button id="b-start" class="main">走る</button><button id="b-deck">ボードを飾る</button><button id="b-lesson">操作の説明つきで走る</button></div>
+    <div class="go"><button id="b-start" class="main">走る</button><button id="b-deck">ボード</button><button id="b-lesson">操作の説明つきで走る</button></div>
     <dl class="keys">
       <div><dt>← →</dt><dd>曲がる。速いほど板が傾き、傾ききるとスライド</dd></div>
       <div><dt>↑</dt><dd>タックで加速。曲がりにくくなる</dd></div>
@@ -31,8 +31,14 @@
     <p class="touchhelp">画面の左右をタッチでその方向へ曲がる。触れたまま指を外へずらすと板が深く傾き、よく曲がってスライドに移りやすい。内へ戻すと浅くなる。離すとタックで加速、両側タッチでブレーキ。ジャンプ中はタップで板をつかみ、ずらすと板を回す。触れた側へ空中でも動ける。</p>
   </section>
 
-  <section id="deck" hidden aria-label="ボードを飾る">
-    <header><h2>ボードを飾る</h2><div class="seg"><button id="deck-bottom" aria-pressed="true">裏面</button><button id="deck-top" aria-pressed="false">表面</button></div><button id="deck-done" class="main">できた</button></header>
+  <section id="deck" hidden aria-label="ボード">
+    <header><h2>ボード</h2><div class="seg"><button id="tab-pick" aria-pressed="true">選ぶ</button><button id="tab-art" aria-pressed="false">飾る</button></div><button id="deck-done" class="main">できた</button></header>
+    <div id="pick">
+      <canvas id="pick-view" aria-label="選んだボードの見本"></canvas>
+      <div id="pick-info"><h3 id="pick-name" aria-live="polite"></h3><p id="pick-lead"></p><dl id="pick-stats"></dl><p class="gb"><b>得意</b><span id="pick-good"></span></p><p class="gb"><b>苦手</b><span id="pick-bad"></span></p></div>
+      <div id="pick-list" role="group" aria-label="ボードの種類"></div>
+    </div>
+    <div class="row"><div class="seg"><button id="deck-bottom" aria-pressed="true">裏面</button><button id="deck-top" aria-pressed="false">表面</button></div></div>
     <canvas id="deck-view" tabindex="0" aria-label="板。ステッカーを動かせる"></canvas>
     <p id="deck-msg" role="status"></p>
     <div id="deck-tools"><label>大きさ<input id="deck-size" type="range" min="0.3" max="6" step="0.05"></label><label>向き<input id="deck-turn" type="range" min="-180" max="180" step="1"></label><div id="deck-color" class="sw"></div><div class="row"><button id="deck-up">いちばん上へ</button><button id="deck-copy">増やす</button><button id="deck-del">はがす</button></div></div>
@@ -58,6 +64,7 @@
   <section id="result" class="sheet" hidden>
     <h2 id="r-head">ゴール</h2><p id="r-time"></p><p id="r-best"></p>
     <dl><div><dt>最高速度</dt><dd><b id="r-top"></b> km/h</dd></div><div><dt>転倒</dt><dd><b id="r-miss"></b> 回</dd></div><div><dt>ニアミス</dt><dd><b id="r-near"></b> 回</dd></div></dl>
+    <p id="r-board"></p>
     <div class="go"><button id="b-again" class="main">もう一度</button><button id="b-title">コース選択</button></div>
   </section>
   <button id="open-tuner" aria-expanded="false" aria-controls="tuner">調整 <kbd>Tab</kbd></button>

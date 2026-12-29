@@ -1,16 +1,17 @@
 // ボードの着せかえ画面。ステッカーを指やマウスで動かし、2本指・角のつまみ・スライダーで大きさと向きを変える
+import { BOARD_LIST, boardOf, stats } from './boards.js';
 import { DW, DH, KINDS, COLORS, BOARDS, deck, saveDeck, drawFace, drawSticker, extent, whenPictures } from './stickers.js';
 const el = id => document.getElementById(id), $ = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(t), p); e.append(...c); return e; };
 const PADX = 40, PADY = 70, W = DW + PADX * 2, H = DH + PADY * 2;      // 板のまわりの余白。はみ出したステッカーのつまみも触れるように
-/** 板の輪郭。3Dの板と同じ形 */
-export function outline(g, x, y) { g.beginPath(); g.moveTo(x + 90, y); g.lineTo(x + DW - 90, y); g.bezierCurveTo(x + DW - 20, y, x + DW, y + 50, x + DW, y + DH / 2); g.bezierCurveTo(x + DW, y + DH - 50, x + DW - 20, y + DH, x + DW - 90, y + DH); g.lineTo(x + 90, y + DH); g.bezierCurveTo(x + 20, y + DH, x, y + DH - 50, x, y + DH / 2); g.bezierCurveTo(x, y + 50, x + 20, y, x + 90, y); g.closePath(); }
-export function initDeck({ changed, close }) {
+/** 板の輪郭。選んだ板の3Dと同じ形 */
+function outline(g, x, y, o) { const z0 = o[0][1], len = o.at(-1)[1] - z0, w = Math.max(...o.map(p => p[0])), at = ([a, z], s) => [x + Math.max(0, Math.min(1, (z - z0) / len)) * DW, y + DH / 2 + s * a / w * DH / 2]; g.beginPath(); o.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...at(p, -1))); [...o].reverse().forEach(p => g.lineTo(...at(p, 1))); g.closePath(); }
+export function initDeck({ changed, close, board, choose }) {
   const root = el('deck'), cv = el('deck-view'), g = cv.getContext('2d'), touch = new Map(); let side = 'bottom', sel = null, grip = null, timer = 0;
   cv.width = W; cv.height = H; const face = () => deck[side], say = t => { el('deck-msg').textContent = t; };
   const clampI = i => { i.x = Math.max(0, Math.min(DW, i.x)); i.y = Math.max(0, Math.min(DH, i.y)); i.s = Math.max(0.3, Math.min(6, i.s)); i.r = Math.atan2(Math.sin(i.r), Math.cos(i.r)); };
   const knob = i => { const [w, h] = extent(i), c = Math.cos(i.r), s = Math.sin(i.r), x = (w + 6) * i.s, y = (h + 6) * i.s; return [Math.max(-PADX + 18, Math.min(DW + PADX - 18, i.x + x * c - y * s)), Math.max(-PADY + 18, Math.min(DH + PADY - 18, i.y + x * s + y * c))]; };
   function paint() {
-    g.clearRect(0, 0, W, H); g.save(); outline(g, PADX, PADY); g.save(); g.clip(); g.translate(PADX, PADY); drawFace(g, face(), side); g.restore(); g.lineWidth = 6; g.strokeStyle = '#17363d'; g.stroke(); g.restore();
+    g.clearRect(0, 0, W, H); g.save(); outline(g, PADX, PADY, boardOf(board()).shape); g.lineJoin = 'round'; g.save(); g.clip(); g.translate(PADX, PADY); drawFace(g, face(), side); g.restore(); g.lineWidth = 6; g.strokeStyle = '#17363d'; g.stroke(); g.restore();
     if (sel) { const [w, h] = extent(sel), [kx, ky] = knob(sel); g.save(); g.translate(PADX, PADY); g.save(); g.translate(sel.x, sel.y); g.rotate(sel.r); g.setLineDash([12, 8]); g.lineWidth = 5; for (const c of ['#17363d', '#ffc247']) { g.strokeStyle = c; g.lineDashOffset = c === '#ffc247' ? 10 : 0; g.strokeRect(-(w + 6) * sel.s, -(h + 6) * sel.s, 2 * (w + 6) * sel.s, 2 * (h + 6) * sel.s); } g.restore(); g.setLineDash([]); g.beginPath(); g.arc(kx, ky, 17, 0, 7); g.fillStyle = '#ffc247'; g.fill(); g.strokeStyle = '#17363d'; g.stroke(); g.restore(); }
     el('deck-tools').classList.toggle('off', !sel); for (const e of el('deck-tools').querySelectorAll('input,button')) e.disabled = !sel; if (sel) { el('deck-size').value = sel.s; el('deck-turn').value = Math.round(sel.r * 180 / Math.PI); }
     for (const b of el('deck-base').children) b.setAttribute('aria-pressed', b.dataset.c === face().base); for (const b of el('deck-color').children) b.setAttribute('aria-pressed', !!sel && b.dataset.c === (sel.c || KINDS[sel.k]?.[1]));
@@ -53,5 +54,16 @@ export function initDeck({ changed, close }) {
   for (const s of ['bottom', 'top']) el('deck-' + s).onclick = () => { side = s; sel = null; paint(); };
   let sure = 0; const clear = el('deck-clear'); clear.onclick = () => { if (!sure) { sure = 1; clear.textContent = 'もう一度押すとはがす'; setTimeout(() => { sure = 0; clear.textContent = '全部はがす'; }, 2500); return; } face().items = []; sel = null; commit(); };
   const shut = () => { sel = null; saveDeck(); root.hidden = true; close(); }; el('deck-done').onclick = shut; whenPictures(() => { paint(); changed(); });
-  return { open() { root.hidden = false; sel = null; say(''); paint(); el('deck-done').focus({ preventScroll: true }); }, get shown() { return !root.hidden; } };
+  // ---- 種類を選ぶ ----
+  const thumb = (c, o) => { const q = c.getContext('2d'), k = c.width / 1.72; c.height = c.height; q.beginPath(); const at = (s, [a, z]) => [(z + 0.86) * k, c.height / 2 + s * a * k]; o.shape.forEach((p, i) => q[i ? 'lineTo' : 'moveTo'](...at(-1, p))); [...o.shape].reverse().forEach(p => q.lineTo(...at(1, p))); q.closePath(); q.fillStyle = o.color; q.strokeStyle = '#17363d'; q.lineWidth = 4; q.lineJoin = 'round'; q.fill(); q.stroke(); };
+  el('pick-list').append(...BOARD_LIST.map(o => { const c = $('canvas', { width: 220, height: 56 }), b = $('button', { type: 'button' }, c, $('b', { textContent: o.name })); b.dataset.id = o.id; thumb(c, o); b.onclick = () => { choose(o.id); pick(); }; return b; }));
+  el('pick-stats').append(...stats('standard').map(([n]) => $('div', {}, $('dt', { textContent: n }), $('dd', {}, $('i', {}, $('em'))))));
+  function pick() {
+    const o = boardOf(board()); for (const b of el('pick-list').children) b.setAttribute('aria-pressed', b.dataset.id === o.id);
+    el('pick-name').textContent = o.name; el('pick-lead').textContent = o.lead; el('pick-good').textContent = o.good; el('pick-bad').textContent = o.bad;
+    stats(o.id).forEach(([n, v], i) => { const d = el('pick-stats').children[i], e = d.querySelector('em'); e.style.transform = `scaleX(${v / 10})`; e.className = v > 5.4 ? 'up' : v < 4.6 ? 'down' : ''; d.querySelector('dd').setAttribute('aria-label', `10のうち${v.toFixed(0)}`); });
+  }
+  const tab = p => { root.classList.toggle('picking', p); el('tab-pick').setAttribute('aria-pressed', p); el('tab-art').setAttribute('aria-pressed', !p); root.scrollTop = 0; if (p) pick(); else paint(); };
+  el('tab-pick').onclick = () => tab(true); el('tab-art').onclick = () => tab(false);
+  return { get picking() { return !root.hidden && root.classList.contains('picking'); }, open() { root.hidden = false; sel = null; say(''); tab(true); el('deck-done').focus({ preventScroll: true }); }, get shown() { return !root.hidden; } };
 }

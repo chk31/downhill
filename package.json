@@ -1,1 +1,11 @@
-{ "name": "downhill", "private": true, "type": "module", "scripts": { "start": "python3 -m http.server 8080", "test": "node tools/simulate.mjs", "difficulty": "node tools/human.mjs" } }
+{
+  "name": "downhill",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node tools/simulate.mjs",
+    "difficulty": "node tools/human.mjs",
+    "boards": "node tools/boards.mjs"
+  }
+}

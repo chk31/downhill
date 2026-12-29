@@ -1,9 +1,9 @@
 // 人の操作に似せた比較: キーはオンオフのみ、反応0.2秒遅れ、狙いのぶれあり。
-//   node tools/human.mjs [srcディレクトリ] ['{"grip":9}'] [コースid]
+//   node tools/human.mjs [srcディレクトリ] ['{"grip":9}'] [コースid] [ボードid]
 import { pathToFileURL } from 'node:url'; import { resolve } from 'node:path';
 const dir = pathToFileURL(resolve(process.argv[2] || 'src') + '/').href, get = f => import(dir + f);
 const { track: T, frame, setCourse } = await get('track.js'), { DEFAULTS } = await get('params.js'), { newRun, step } = await get('physics.js');
-const P = { ...DEFAULTS, ...JSON.parse(process.argv[3] || '{}'), traffic: 0, obstacles: 0 }, HZ = 120;
+const P0 = { ...DEFAULTS, ...JSON.parse(process.argv[3] || '{}'), traffic: 0, obstacles: 0 }, P = process.argv[5] ? (await get('boards.js')).tune(P0, process.argv[5]) : P0, HZ = 120;
 function rider(r, m) {                                   // 目線の先へ向けてキーを押す。限界速度は計算しない
   const c = m.cut && T.cuts.find(c => r.s > c.F * 2 - 45 && r.s < c.decide + (r.lat * c.side > T.half[r.idx] ? 20 : 0)), ahead = d => { const s = r.s + d; return frame(c && s > c.F * 2 ? c.a * 2 + s - c.F * 2 : s); };
   const a = ahead(6 + r.v * 0.6), lat = m.aim, tx = a.x - Math.cos(a.h) * lat, tz = a.z + Math.sin(a.h) * lat;

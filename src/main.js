@@ -12,6 +12,8 @@ import { initInput, readInput } from './input.js';
 import { initTuner } from './tuner.js';
 import { loadDeck } from './stickers.js';
 import { initDeck } from './deck.js';
+import { boardOf, tune, loadBoard, saveBoard } from './boards.js';
+import { Showcase } from './board3d.js';
 import { coach, startCoach, stopCoach, coaching, learned } from './coach.js';
 
 const el = id => document.getElementById(id), body = document.body;
@@ -26,7 +28,7 @@ async function boot() {
   gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap;
   let saved = 'toge'; try { saved = localStorage.getItem('downhill.course') || saved; } catch { /* 保存なし */ }
   let course = setCourse(saved), world = buildScene(scene, 2048);
-  const rider = new Rider(scene), fx = new Fx(scene);
+  let board = loadBoard(), show3d = null; const rider = new Rider(scene, board), fx = new Fx(scene);
   let dpr = Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2);
   const resize = () => { const w = el('stage').clientWidth, h = el('stage').clientHeight; gl.setPixelRatio(dpr); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
   new ResizeObserver(resize).observe(el('stage'));
@@ -40,8 +42,8 @@ async function boot() {
   const show = s => { state = s; body.classList.toggle('riding', s === 'ride'); el('title').hidden = s !== 'title'; el('hud').hidden = s !== 'ride'; el('result').hidden = s !== 'result'; };
   const demo = () => { r = newRun(START + 40, 16); fx.reset(); snap = true; };
   function cards() {
-    el('courses').replaceChildren(...COURSES.map(c => { const b = document.createElement('button'), n = document.createElement('b'), t = document.createElement('span'), m = c.id === course.id ? best : loadBest(c.id); b.dataset.id = c.id; b.setAttribute('aria-pressed', c.id === course.id); n.textContent = c.name; t.textContent = m ? `ベスト ${fmt(m.time)}` : '記録なし'; b.append(n, t); b.onclick = () => select(c.id); return b; }));
-    el('lead').textContent = course.lead; tuner?.spots(track.course.spots);
+    el('courses').replaceChildren(...COURSES.map(c => { const b = document.createElement('button'), n = document.createElement('b'), t = document.createElement('span'), m = c.id === course.id ? best : loadBest(c.id); b.dataset.id = c.id; b.setAttribute('aria-pressed', c.id === course.id); n.textContent = c.name; t.textContent = m ? `${fmt(m.time)} ${boardOf(m.board).name}` : '記録なし'; b.append(n, t); b.onclick = () => select(c.id); return b; }));
+    el('lead').textContent = course.lead; el('b-deck').textContent = 'ボード：' + boardOf(board).name; tuner?.spots(track.course.spots);
   }
   let busy = false, deckUI = null;
   function select(id) {
@@ -56,9 +58,9 @@ async function boot() {
   function jump(q) { if (state !== 'ride') start(); stopCoach(false); setPause(false); const s = START + (track.finish - START) * q; r = newRun(s, 16); practice = true; r.splits = [0, 0, 0].slice(0, Math.floor(q * 4)); place(r, s, 16); fx.reset(); snap = true; el('split').textContent = '記録なし'; }
   function finish() {
     const rec = !practice && r.started && (!best || r.time < best.time), old = best;
-    if (rec) { best = { time: r.time, splits: r.splits, misses: r.misses }; try { localStorage.setItem(bestKey(course.id), JSON.stringify(best)); } catch { /* 保存不可 */ } }
+    if (rec) { best = { time: r.time, splits: r.splits, misses: r.misses, board }; try { localStorage.setItem(bestKey(course.id), JSON.stringify(best)); } catch { /* 保存不可 */ } }
     el('r-head').textContent = practice ? '練習おわり' : r.misses === 0 ? 'ノーミス！' : rec ? '自己ベスト' : 'ゴール';
-    el('r-time').textContent = practice ? '--:--' : fmt(r.time); el('r-best').textContent = practice ? '途中からの走行は記録されません' : rec ? (old ? `自己ベスト更新 −${(old.time - r.time).toFixed(2)}秒` : '最初の記録です') : `ベストまで +${(r.time - best.time).toFixed(2)}秒`;
+    el('r-time').textContent = practice ? '--:--' : fmt(r.time); el('r-best').textContent = practice ? '途中からの走行は記録されません' : rec ? (old ? `自己ベスト更新 −${(old.time - r.time).toFixed(2)}秒` : '最初の記録です') : `ベストまで +${(r.time - best.time).toFixed(2)}秒（${boardOf(best.board).name}）`; el('r-board').textContent = 'ボード：' + boardOf(board).name;
     el('r-top').textContent = (r.top * 3.6).toFixed(0); el('r-miss').textContent = r.misses; el('r-near').textContent = r.nears || 0;
     setTimeout(() => { if (r.done && state === 'ride') { show('result'); el('b-again').focus({ preventScroll: true }); } }, 3400);
   }
@@ -86,7 +88,7 @@ async function boot() {
   });
   const clearBest = () => { best = null; try { localStorage.removeItem(bestKey(course.id)); } catch { /* 保存不可 */ } cards(); };
   tuner = initTuner({ jump, resize, clearBest }); let snap = true, kick = 0;
-  deckUI = initDeck({ changed: () => rider.paintDeck(), close: () => { body.classList.remove('decking'); el('b-deck').focus({ preventScroll: true }); } }); document.fonts?.ready.then(() => rider.paintDeck());
+  deckUI = initDeck({ board: () => board, choose: id => { board = id; saveBoard(id); rider.deck.set(id); show3d?.board.set(id); cards(); }, changed: () => { rider.deck.paint(); show3d?.board.paint(); }, close: () => { body.classList.remove('decking'); el('b-deck').focus({ preventScroll: true }); } }); document.fonts?.ready.then(() => rider.deck.paint());
   el('b-deck').onclick = () => { body.classList.add('decking'); deckUI.open(); };
   for (const id of ['b-start', 'b-again', 'b-restart']) el(id).onclick = () => start();
   el('b-lesson').onclick = () => start(true); el('coach-skip').onclick = () => { stopCoach(true); el('coach-skip').blur(); };
@@ -133,18 +135,20 @@ async function boot() {
     if (raw < 0.2) { slow = raw > 0.024 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && dpr > 0.8) { dpr = Math.max(0.75, dpr * 0.8); slow = 0; resize(); } }      // 重い端末では解像度を下げる
     const inp = readInput(); if (inp.start && !deckUI.shown) state === 'ride' && !r.done ? setPause(!paused) : start(); if (paused) dt = 0;
     dt *= state === 'title' ? 0.85 : P.timeScale; if (state === 'ride' && !paused && !r.done) dt *= coach(r, inp, Math.min(0.2, raw)); else if (r.done) stopCoach(false);
+    if (deckUI.shown) { if (deckUI.picking) (show3d ||= new Showcase(board)).draw(gl, el('pick-view'), calm ? 0 : Math.min(0.05, raw)); return; }      // 選ぶ画面では、走りは止めて板だけ描く
     airT += ((state === 'ride' && r.air > 0 && !r.done ? P.airSlow : 1) - airT) * Math.min(1, raw * 14); dt *= airT;
-    const BP = state === 'title' || r.done ? { ...P, noAssist: 0 } : P;      // デモ走行は補助つきのまま
+    const TP = tune(P, board); rider.limit = TP.slideTilt;
+    const BP = state === 'title' || r.done ? { ...TP, noAssist: 0 } : TP;      // デモ走行は補助つきのまま
     if (dt > 0) { const n = Math.ceil(dt / (1 / 120)); for (let i = 0; i < n; i++) { const auto = state === 'title' || r.done, q = auto ? botInput(r, BP) : inp; if (r.done) { q.tuck = 0; q.brake = r.v > 3 ? 1 : 0; q.dig = 0; if (r.s > track.len - 45) { q.brake = 1; r.v *= Math.exp(-5 * dt / n); } } step(r, q, BP, dt / n, emit); }
       if (state === 'title' && r.done) demo(); }
     if (r.done && state !== 'title' && dt > 0) { r.goal = (r.goal || 0) + dt; if (r.goal > 0.6) r.v *= Math.exp(-2.2 * dt); if (r.goal > 1.8 && !r.air) { r.pose = true; r.v = 0; } }      // ゴールしたら止まり、板を掲げる
     pose(dt); rider.update(r, dt, mat); fx.update(r, pos, fwd, dt, P, calm); camera(dt); world.update(pos, fwd); world.tick?.(dt); updateAudio(r, P, !paused && state !== 'title');
     if (toast > 0 && (toast -= dt) <= 0) el('msg').classList.remove('show');
-    if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); el('hud').classList.toggle('hot', r.mode === 'ride' && !r.done && overspeed(r, P) > 0.5); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.p - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
+    if (state !== 'title') { hud.t.textContent = practice ? '練習' : fmt(r.time); hud.s.textContent = Math.round(r.v * 3.6); el('hud').classList.toggle('hot', r.mode === 'ride' && !r.done && overspeed(r, TP) > 0.5); hud.f.style.transform = `scaleX(${r.flow.toFixed(3)})`; hud.f.parentElement.classList.toggle('max', r.flow >= 1); el('hud').classList.toggle('wobble', r.wobble > 0.25); hud.w.style.transform = `scaleX(${r.wobble.toFixed(3)})`; hud.p.style.setProperty('--q', Math.min(1, Math.max(0, (r.p - START) / (track.finish - START)))); hud.m.textContent = r.misses ? `ミス ${r.misses}` : 'ノーミス'; }
     tuner.update(r); gl.render(scene, cam);
   }
   resize(); show('title'); cards(); el('loading').remove();
-  window.__game = { get r() { return r; }, start, jump, P, gl, botInput, select, title, setRun: s => { r = newRun(s, 20); snap = true; }, info: () => gl.info.render };
+  window.__game = { get board() { return board; }, get r() { return r; }, start, jump, P, gl, botInput, select, title, setRun: s => { r = newRun(s, 20); snap = true; }, info: () => gl.info.render };
   requestAnimationFrame(t => { last = t; tick(t); });
 }
 boot().catch(e => { console.error(e); const l = el('loading'); if (l) l.textContent = '読み込みに失敗しました。ページを開き直してください。'; });
