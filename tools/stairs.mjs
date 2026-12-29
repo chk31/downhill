@@ -1,5 +1,7 @@
-// 階段の手ごたえ: node tools/stairs.mjs ['{"stairSway":0.5}']。全部の階段を、乱数を変えて走る。「人」は左右のオンオフだけ、反応0.2〜0.3秒遅れ
+// 階段の手ごたえ: node tools/stairs.mjs ['{"stairSway":0.5}'] [試作のid]。全部の階段を、乱数を変えて走る。「人」は左右のオンオフだけ、反応0.2〜0.3秒遅れ
 import { track as T, DS, frame, setCourse } from '../src/track.js'; import { COURSES } from '../src/courses.js'; import { DEFAULTS } from '../src/params.js'; import { BOARD_LIST, tune } from '../src/boards.js'; import { newRun, step } from '../src/physics.js';
+import { use, current } from '../src/stairs.js';
+const LAB = process.argv[3] && (await import('../lab/systems.js')).SYSTEMS.find(s => s.id === process.argv[3]); use(LAB ? LAB.sys : current);
 const N = 40, base = { ...DEFAULTS, ...JSON.parse(process.argv[2] || '{}'), traffic: 0, obstacles: 0 }, off = { steer: 0, tuck: 0, brake: 0, dig: 0 };
 const aim = r => { const a = frame(r.s + 5 + r.v * 0.5), e = Math.atan2(a.x - r.x, a.z - r.z) - r.dir; return Math.atan2(Math.sin(e), Math.cos(e)); };
 const WAYS = { 放置: () => off, 向きだけ見る: r => { const e = aim(r); return { ...off, steer: Math.abs(e) < 0.06 ? 0 : -Math.sign(e) }; }, 揺れも見る: r => { const w = -aim(r) * 5 - r.sway * 1.8; return { ...off, steer: Math.abs(w) < 0.3 ? 0 : Math.sign(w) }; }, 減速して: r => ({ ...WAYS.揺れも見る(r), brake: r.v > 8 ? 1 : 0 }) };

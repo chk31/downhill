@@ -1,6 +1,8 @@
 import * as THREE from '../lib/three.module.min.js';
 import { P, loadParams } from './params.js';
-import { track, DS, frame, locate, surfaceY, rideY, sideType, START, setCourse } from './track.js';
+import { stairs } from './stairs.js';
+import { loadBest, saveBest, clearBest, saves, connect } from './store.js';
+import { track, frame, locate, surfaceY, rideY, sideType, START, setCourse } from './track.js';
 import { COURSES } from './courses.js';
 import { newRun, step, place, overspeed } from './physics.js';
 import { botInput } from './bot.js';
@@ -34,8 +36,6 @@ async function boot() {
   new ResizeObserver(resize).observe(el('stage'));
 
   let tuner = null, r = newRun(START + 40, 16), state = 'title', paused = false, best = null, practice = false, toast = 0; fx.setCourse(r);
-  // 汐見峠の記録は以前からのキーをそのまま使う
-  const bestKey = id => 'downhill.best.v2' + (id === 'toge' ? '' : '.' + id), loadBest = id => { try { const b = JSON.parse(localStorage.getItem(bestKey(id))); return typeof b?.time === 'number' ? b : null; } catch { return null; } };
   best = loadBest(course.id);
   const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
   const say = (t, kind = '') => { const m = el('msg'); m.textContent = t; m.className = kind; void m.offsetWidth; m.classList.add('show'); toast = 1.5; };
@@ -58,9 +58,9 @@ async function boot() {
   function jump(q) { if (state !== 'ride') start(); stopCoach(false); setPause(false); const s = START + (track.finish - START) * q; r = newRun(s, 16); practice = true; r.splits = [0, 0, 0].slice(0, Math.floor(q * 4)); place(r, s, 16); fx.reset(); snap = true; el('split').textContent = '記録なし'; }
   function finish() {
     const rec = !practice && r.started && (!best || r.time < best.time), old = best;
-    if (rec) { best = { time: r.time, splits: r.splits, misses: r.misses, board }; try { localStorage.setItem(bestKey(course.id), JSON.stringify(best)); } catch { /* 保存不可 */ } }
+    if (rec) { best = { time: r.time, splits: r.splits, misses: r.misses, board }; saveBest(course.id, best); }
     el('r-head').textContent = practice ? '練習おわり' : r.misses === 0 ? 'ノーミス！' : rec ? '自己ベスト' : 'ゴール';
-    el('r-time').textContent = practice ? '--:--' : fmt(r.time); el('r-best').textContent = practice ? '途中からの走行は記録されません' : rec ? (old ? `自己ベスト更新 −${(old.time - r.time).toFixed(2)}秒` : '最初の記録です') : `ベストまで +${(r.time - best.time).toFixed(2)}秒（${boardOf(best.board).name}）`; el('r-board').textContent = 'ボード：' + boardOf(board).name;
+    el('r-time').textContent = practice ? '--:--' : fmt(r.time); el('r-best').textContent = practice ? '途中からの走行は記録されません' : rec ? (old ? `自己ベスト更新 −${(old.time - r.time).toFixed(2)}秒` : '最初の記録です') : `ベストまで +${(r.time - best.time).toFixed(2)}秒（${boardOf(best.board).name}）`; el('r-board').textContent = 'ボード：' + boardOf(board).name + (rec && !saves() ? '　※この画面では記録を保存できません' : '');
     el('r-top').textContent = (r.top * 3.6).toFixed(0); el('r-miss').textContent = r.misses; el('r-near').textContent = r.nears || 0;
     setTimeout(() => { if (r.done && state === 'ride') { show('result'); el('b-again').focus({ preventScroll: true }); } }, 3400);
   }
@@ -72,7 +72,7 @@ async function boot() {
     if (e === 'trickOk') say(v.kind === 'flip' ? (v.n > 1 ? `フリップ ×${v.n}` : 'フリップ') : 'グラブ', 'good'); if (e === 'trickMiss') say('回しきれず', 'bad');
     if (e === 'trick') known(); if (e === 'jump' && !knows && !coaching()) say(body.classList.contains('touch') ? '空中でタップ' : '空中で Space', 'good');
     if (e === 'near') { r.nears = (r.nears || 0) + 1; say('ニアミス', 'good'); }
-    if (e === 'scrape') { say('接触', 'bad'); kick = 0.5; } if (e === 'land') kick = Math.max(kick, 0.4); if (e === 'cone') { say(track.course.words.cone, 'bad'); kick = 0.35; } if (e === 'bail') { say(v, 'bad'); kick = 1; }
+    if (e === 'scrape') { r.touches = (r.touches || 0) + 1; say('接触', 'bad'); kick = 0.5; } if (e === 'land') kick = Math.max(kick, 0.4); if (e === 'cone') { say(track.course.words.cone, 'bad'); kick = 0.35; } if (e === 'bail') { say(v, 'bad'); kick = 1; }
     if (e === 'respawn') snap = true;
     if (e === 'split' && !practice) { const d = best?.splits?.[v] != null ? r.time - best.splits[v] : null; el('split').textContent = `区間${v + 1}　${fmt(r.time)}` + (d == null ? '' : `　${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`); el('split').className = d == null ? '' : d < 0 ? 'fast' : 'slow'; }
     if (e === 'finish') finish();
@@ -86,8 +86,7 @@ async function boot() {
     else if (c === 'Enter' && state !== 'ride' && e.target.tagName !== 'BUTTON') start();
     else if (state === 'title' && (c === 'ArrowLeft' || c === 'ArrowRight') && !e.target.closest('#tuner')) select(COURSES[(COURSES.indexOf(course) + (c === 'ArrowRight' ? 1 : COURSES.length - 1)) % COURSES.length].id);
   });
-  const clearBest = () => { best = null; try { localStorage.removeItem(bestKey(course.id)); } catch { /* 保存不可 */ } cards(); };
-  tuner = initTuner({ jump, resize, clearBest }); let snap = true, kick = 0;
+  tuner = initTuner({ jump, resize, clearBest: () => { best = null; clearBest(course.id); cards(); } }); let snap = true, kick = 0;
   deckUI = initDeck({ board: () => board, choose: id => { board = id; saveBoard(id); rider.deck.set(id); show3d?.board.set(id); cards(); }, changed: () => { rider.deck.paint(); show3d?.board.paint(); }, close: () => { body.classList.remove('decking'); el('b-deck').focus({ preventScroll: true }); } }); document.fonts?.ready.then(() => rider.deck.paint());
   el('b-deck').onclick = () => { body.classList.add('decking'); deckUI.open(); };
   for (const id of ['b-start', 'b-again', 'b-restart']) el(id).onclick = () => start();
@@ -118,19 +117,12 @@ async function boot() {
     if (sideX + sideY > 0.002) cam.setViewOffset(w, h, w * sideX, h * sideY, w, h); else if (cam.view?.enabled) cam.clearViewOffset();
     snap = false;
   }
-  let bump = 0; const axles = [{ z: 0.47, y: 0, v: 0, o: 0 }, { z: -0.47, y: 0, v: 0, o: 0 }];
+  let bump = 0;
   let tiltG = 0.08, tiltB = 0;      // 道を乗り換えたときに体が一瞬で傾かないようにならす
   function pose(dt) {
     const q = snap ? 1 : 1 - Math.exp(-14 * dt); tiltG += (r.f.grade - tiltG) * q; tiltB += (r.f.bank - tiltB) * q;
-    const st = r.stair && r.mode === 'ride' && r.air <= 0, sm = Math.min(1.2, P.stairShake) * (calm ? 0.3 : 1); let hit = 0;
-    for (const w of axles) {      // 前後の車輪は、踏面の端を越えるたびに別々に次の段へ落ちる
-      const s = r.s + w.z, i = Math.max(0, Math.min(track.y.length - 2, Math.floor(s / DS))), line = track.y[i] + (track.y[i + 1] - track.y[i]) * (s / DS - i), floor = st && track.stair[i] ? (track.y[i] + track.y[i + 1]) / 2 : line;
-      if (!st || snap) { w.y = floor; w.v = 0; w.o *= Math.exp(-12 * dt); continue; }
-      w.v -= 30 * dt; w.y += w.v * dt; if (w.y <= floor) { if (w.v < -1.2) hit = Math.max(hit, -w.v); w.y = floor; w.v = 0; } else if (w.y > floor + 1.2) { w.y = floor + 1.2; w.v = 0; }
-      w.o += ((w.y - line) * sm - w.o) * (1 - Math.exp(-45 * dt));
-    }
-    bump = (axles[0].o + axles[1].o) / 2; const nod = Math.max(-0.16, Math.min(0.34, 0.7 * (axles[1].o - axles[0].o) / (axles[0].z - axles[1].z)));      // 前が落ちると前のめり
-    if (hit && state === 'ride' && !paused) { sfx.step(Math.min(1, hit / 5)); kick = Math.max(kick, 0.3 * sm * Math.min(1, hit / 5)); }
+    const sm = Math.min(1.2, P.stairShake) * (calm ? 0.3 : 1), o = stairs.pose(r, dt, r.stair && r.mode === 'ride' && r.air <= 0, snap, sm), { nod, hit } = o; bump = o.bump;
+    if (hit && state === 'ride' && !paused) { sfx.step(hit); kick = Math.max(kick, 0.3 * sm * hit); }
     const air = Math.min(1, r.air * 2.5), gr = tiltG * (1 - air * 0.75) + nod;
     pos.set(r.x, rideY(r) - (r.fall ? 9 * r.bail * r.bail : 0) + r.air + bump, r.z); const slopeAt = h => { const a = -(h - r.f.h); return -gr * Math.cos(a) - tiltB * Math.sin(a); };
     const h = r.dir - r.beta; fwd.set(Math.sin(h), slopeAt(h), Math.cos(h)).normalize(); left.set(Math.cos(h), slopeAt(h + Math.PI / 2), -Math.sin(h)).normalize(); up.crossVectors(fwd, left).normalize(); left.crossVectors(up, fwd);
@@ -156,7 +148,8 @@ async function boot() {
     tuner.update(r); gl.render(scene, cam);
   }
   resize(); show('title'); cards(); el('loading').remove();
-  window.__game = { get board() { return board; }, get r() { return r; }, start, jump, P, gl, botInput, select, title, setRun: s => { r = newRun(s, 20); snap = true; }, info: () => gl.info.render };
+  connect(COURSES.map(c => c.id), () => { best = loadBest(course.id); if (state === 'title') cards(); });
+  window.__game = { get board() { return board; }, get r() { return r; }, start, jump, P, gl, botInput, select, title, rebuild: id => { course = setCourse(id); world = buildScene(scene, 2048); best = loadBest(id); r = newRun(START + 40, 16); fx.setCourse(r); snap = true; cards(); }, setRun: s => { r = newRun(s, 20); snap = true; }, info: () => gl.info.render };
   requestAnimationFrame(t => { last = t; tick(t); });
 }
 boot().catch(e => { console.error(e); const l = el('loading'); if (l) l.textContent = '読み込みに失敗しました。ページを開き直してください。'; });

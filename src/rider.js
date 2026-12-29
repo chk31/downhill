@@ -47,7 +47,8 @@ export class Rider {
     for (const n of ['hip', 'chest', 'head']) { J[n].y += bob - crouch; J[n].x += Math.sin(t * 19) * sh * (n === 'hip' ? 0.4 : 1); }
     for (const n of ['hf', 'hb']) { J[n].y += 0.32 * fly * (1 - w.tuck); J[n].z *= 1 + 0.35 * fly * (1 - w.tuck); }
     J.hf.y += Math.sin(t * 17) * sh * 2 + 0.25 * w.stand * Math.abs(r.lean); J.hb.y += Math.cos(t * 15) * sh * 2 + 0.2 * w.stand * Math.abs(r.lean);
-    const F = V(0, 0.125, 0.25), B = V(0, 0.125, -0.26), ph = t * 7;
+    const ab = r.absorb || 0, tip = r.pitch || 0; if (ab) for (const n of ['hip', 'chest', 'head', 'hf', 'hb']) J[n].y += ab;      // 板だけが上下し、体はひざで吸収する
+    const F = V(0, 0.125 - 0.25 * tip, 0.25), B = V(0, 0.125 + 0.26 * tip, -0.26), ph = t * 7;
     // 空中アクションとゴールのポーズ。0→1 で混ぜる
     const tr = r.mode === 'ride' && r.air > 0 ? r.trick : null, to = (v, g, s) => v + (g - v) * (1 - Math.exp(-s * dt));
     this.grab = to(this.grab, tr?.kind === 'grab' && !(r.vy < -1 && r.air < 0.35) ? 1 : 0, 16); this.up = to(this.up, tr?.kind === 'flip' ? 1 : 0, 18); this.goal = r.pose ? to(this.goal, 1, 5) : 0; if (tr) this.dir = tr.dir;
@@ -76,7 +77,7 @@ export class Rider {
       const q = r.bail, a = Math.min(1, q * 5); this.body.position.set(0, 0.35 * a + Math.abs(Math.sin(q * 6)) * 0.5 * Math.exp(-q * 2.5), 0); this.body.rotation.set(q * 9 * Math.exp(-q * 0.7), 0, 1.2 * a);
       this.board.position.set(-q * 1.8, Math.abs(Math.sin(q * 5)) * 0.8 * Math.exp(-q * 1.6), q * 2.5); this.board.rotation.set(q * 4, q * 9, q * 7);
     } else {
-      this.body.position.set(0, 0, 0); this.body.rotation.x = 0; this.body.rotation.y = gl * Math.PI / 2; this.board.position.set(0, 0, 0); this.board.rotation.x = 0;
+      this.body.position.set(0, 0, 0); this.body.rotation.x = 0; this.body.rotation.y = gl * Math.PI / 2; this.board.position.set(0, 0, 0); this.board.rotation.x = tip;
       if (gb > 0.01) { this.board.quaternion.slerp(SHOW, gb); this.board.position.lerp(V(0, 0.76, -0.2), gb); this.body.rotation.z *= 1 - gb; this.head.rotation.y = mix(this.head.rotation.y, d * 2.2, gb); }
       if (this.up > 0.01) { this.board.position.y += 0.3 * this.up; if (tr?.kind === 'flip') { this.board.position.y += 0.11; this.board.rotateY(tr.dir * 1.35 * Math.sin(Math.PI * tr.u)); this.board.rotateZ(tr.dir * Math.PI * 2 * smooth(tr.u)); this.board.translateY(-0.11); } }
       if (gl > 0.01) { this.board.quaternion.slerp(LIFT, gl); this.board.position.lerp(V(0, 1.93 + Math.sin(t * 2.2) * 0.015, 0.02), gl); this.body.rotation.z *= 1 - gl; this.head.rotation.set(0, -Math.PI / 2 * gl, 0); }

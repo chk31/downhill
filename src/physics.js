@@ -1,5 +1,6 @@
 // 走りの本体。描画に依存しないので node でも回せる (tools/simulate.mjs)
-import { track, DS, frame, locate, overrun, sideType, beside, rideY, progress, cutAt, START } from './track.js';
+import { stairs } from './stairs.js';
+import { track, frame, locate, overrun, sideType, beside, rideY, progress, cutAt, START } from './track.js';
 import { follow } from './params.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const ease = (r, dt) => 1 - Math.exp(-r * dt);
@@ -55,7 +56,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
   }
 
   // ---- 姿勢 ----
-  r.stair = r.air <= 0 && !!track.stair[r.idx]; shake(r, P, dt);
+  r.stair = r.air <= 0 && !!track.stair[r.idx]; stairs.shake(r, P, dt);
   const push = clamp(inp.steer, -1, 1), steer = clamp(push + r.sway, -1, 1);      // push: 操作した体重移動  steer: 階段のゆれを足した実際の重心
   const pushing = inp.tuck > 0.3 && r.v < P.pushMax && !(inp.dig > 0.3);
   r.push += ((pushing ? 1 : 0) - r.push) * ease(8, dt);
@@ -108,6 +109,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
   const drag = (P.dragStand + (P.dragTuck - P.dragStand) * r.tuck) * (1 - r.flow * P.flowCut);
   let a = G * f.grade * Math.cos(rel) * P.slopeMul * (track.course.pull || 1) - P.rolling - drag * r.v * r.v;
   a -= P.slideFriction * full(P.slipFriction) * Math.abs(sb) + P.carveScrub * Math.abs(r.lean) * gripA + P.brake * r.brake;
+  if (r.stair) a -= stairs.drag(r);
   if (flying) a = -drag * r.v * r.v;
   if (pushing && !flying) a += P.pushAccel;
   const by = beside(r), out = by ? Math.min(by.own, by.other) : /[fg]/.test(sideType(r.idx, r.lat < 0 ? -1 : 1)) ? 0 : Math.abs(r.lat) - f.half;
@@ -149,17 +151,6 @@ export function step(r, inp, P, dt, emit = () => {}) {
   if (!r.started && r.p > START + 6) { r.started = true; emit('start'); }
   for (let i = r.splits.length; i < 3 && r.p > START + (track.finish - START) * (i + 1) / 4; i++) { r.splits.push(r.time); emit('split', i); }
   if (!r.done && r.p >= track.finish) { r.done = true; emit('finish'); }
-}
-
-/** 階段がすることは、重心を左右へゆするだけ（r.sway を体重移動に足す）。曲がる・滑る・ぶつかるは、ふだんの走りと同じ計算にまかせる */
-function shake(r, P, dt) {
-  const n = r.stair ? Math.floor(r.s / DS) : -1;
-  if (n !== r.step) {      // 段を降りるたびに数え、0.7〜1.5秒ぶん進んだら、次の向きと強さを抽選する
-    const rnd = () => (r.seed = r.seed * 16807 % 2147483647) / 2147483647;
-    if (n < 0) r.swayTo = 0; else if (r.step < 0) r.swayN = 1; else if (--r.swayN < 0) { r.swayTo = (rnd() < 0.7 ? -Math.sign(r.swayTo) || 1 : Math.sign(r.swayTo) || -1) * (0.5 + 0.5 * rnd()); r.swayN = Math.round((0.7 + 0.8 * rnd()) * r.v / DS); }
-    r.step = n;
-  }
-  r.swayV += (r.swayTo * P.stairSway * Math.min(1, r.v / 8) - r.swayV) * ease(9, dt); r.sway += (r.swayV - r.sway) * ease(9, dt);      // 2段でならし、なめらかに立ち上げる
 }
 
 /** 裏道へ入る途中か。本線の路面から裏道側へ出てから、2本の道が離れきるまで */

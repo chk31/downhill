@@ -1,5 +1,6 @@
 // 宵町ソイ: 丘の寺 → 大通り → 中華街 → 市場 → 青い路地 → 花の路地 → 洋館通り → 壁画の路地 → 水路 → ネオン街 → 川の夜市
 // 建物の正面は道に沿った帯として張るので、どんな曲がり角でも壁が途切れない
+import { stairs, tread } from './stairs.js';
 import * as THREE from '../lib/three.module.min.js';
 import { track as T, START, HALF } from './track.js';
 import { Builder, vmat, reseed, rnd, rr, C, V, hash, G, makeTerrain, terrainMeshes, groundY, place, blob, flushInstances, banner, atmosphere, clouds, water } from './world.js';
@@ -75,11 +76,14 @@ function road(root) {
     const w = T.half[i], e = T.edge[i], v = T.zone[i], z = kindOf(v), cut = A > 0, near = cut && Math.min(i - A, B - 2 - i) < 28, sp = near && T.sep[i], over_ = l => sp && Math.abs(l - sp[0]) < T.half[sp[1]] + T.edge[sp[1]] - 0.2, yo = 0, tot = w + e, w2 = T.half[i + 1] + T.edge[i + 1], tile = z === 'market' || z === 'alley' || z === 'river' ? 4 : 2, j = i + 1;
     // 幅が変わる所でも隙間が出ないよう、外側は広いほうに合わせる
     const wide = Math.max(tot, w2) + 0.3; if (z === 'pier') pier(st, i, near, over_, yo); else if (!T.stair[i]) for (let k = 0; k < tile; k++) { const a = -wide + 2 * wide * k / tile, b = -wide + 2 * wide * (k + 1) / tile; st[near ? 'u' : 'r'](st.road, i, j, a, yo, b, yo, pal[v][(hash(i + k * 31, k) * pal[v].length) | 0]); }
-    if (T.stair[i]) {              // 1段 = 奥行き2m。踏面は水平、蹴込みは暗く、段鼻は明るく。rider の車輪も同じ高さを走る
-      const top = q => (T.y[q] + T.y[q + 1]) / 2, y0 = top(i), L = (u, l, y) => { const p = at(u, l, 0); p.y = y; return p; }, lo = T.stair[j] ? top(j) : T.y[j], pc = ['#a3968a', '#988b80', '#aea195', '#93877c'];
-      for (let k = 0; k < 3; k++) { const a = -wide + 2 * wide * k / 3, b = a + 2 * wide / 3; st.road.quad(L(i, a, y0), L(j, a, y0), L(j, b, y0), L(i, b, y0), C(pc[(hash(i, k) * 4) | 0])); }
-      st.road.quad(L(j, -wide, y0), L(j, wide, y0), L(j, wide, lo - 0.02), L(j, -wide, lo - 0.02), C('#5a504c')); if (!T.stair[i - 1]) st.road.quad(L(i, -wide, T.y[i]), L(i, wide, T.y[i]), L(i, wide, y0), L(i, -wide, y0), C('#5a504c'));
-      st.nose.quad(L(i + 0.93, -wide, y0 + 0.012), L(j, -wide, y0 + 0.012), L(j, wide, y0 + 0.012), L(i + 0.93, wide, y0 + 0.012), C('#ecd9a8'));
+    if (T.stair[i]) {              // 踏面は水平、蹴込みは暗く、段鼻は明るく。奥行きと高さは stairs.js と同じ
+      const pc = ['#a3968a', '#988b80', '#aea195', '#93877c'];
+      for (let n = 0, d = stairs.tread / 2; n < 1 / d; n++) {
+        const q = i + n * d, u = q + d, y0 = tread(q * 2 + 0.01), lo = tread(u * 2 + 0.01), L = (u, l, y) => { const p = at(u, l, 0); p.y = y; return p; };
+        for (let k = 0; k < 3; k++) { const a = -wide + 2 * wide * k / 3, b = a + 2 * wide / 3; st.road.quad(L(q, a, y0), L(u, a, y0), L(u, b, y0), L(q, b, y0), C(pc[(hash(i + n / 2, k) * 4) | 0])); }
+        st.road.quad(L(u, -wide, y0), L(u, wide, y0), L(u, wide, lo - 0.02), L(u, -wide, lo - 0.02), C('#5a504c')); if (!n && !T.stair[i - 1]) st.road.quad(L(i, -wide, T.y[i]), L(i, wide, T.y[i]), L(i, wide, y0), L(i, -wide, y0), C('#5a504c'));
+        st.nose.quad(L(u - 0.065, -wide, y0 + 0.012), L(u, -wide, y0 + 0.012), L(u, wide, y0 + 0.012), L(u - 0.065, wide, y0 + 0.012), C('#ecd9a8'));
+      }
     }
     if (jumps.has(i)) ledge(st, i, wide);
     if (z === 'street' || z === 'temple') { for (const s of [-1, 1]) st.r(st.mark, i, j, s * (w - 0.3), 0.02, s * (w - 0.18), 0.02, white); if (i % 5 < 3) st.r(st.mark, i, j, -0.07, 0.02, 0.07, 0.02, white); if (z === 'street' && i % 60 === 30) for (let k = -4; k <= 4; k++) st.r(st.mark, i, i + 1.3, k * 0.95 - 0.27, 0.02, k * 0.95 + 0.27, 0.02, white); }
