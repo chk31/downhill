@@ -1,7 +1,7 @@
 // 自動走行。タイトル画面のデモ・ゴール後の流し・自動検証に使う
 import { frame, track } from './track.js';
 import { follow } from './params.js';
-import { gripAt } from './physics.js';
+import { gripAt, carveTilt } from './physics.js';
 export function botInput(r, P, useCut = false) {
   // 近道を使うときは、入口の先を近道側の道として読む
   const cut = useCut && r.idx < track.n && track.cuts.find(c => r.s > c.F * 2 - 45 && r.s < c.decide + (r.lat * c.side > track.half[r.idx] ? 20 : 0)), ahead = d => { const s = r.s + d; return frame(cut && s > cut.F * 2 ? cut.a * 2 + s - cut.F * 2 : s); };
@@ -27,13 +27,16 @@ export function botInput(r, P, useCut = false) {
     if (r.v - Math.sqrt((vmax(f) + 9 * w) ** 2 + 2 * 2.5 * d) > 0) brake = 1;      // スライドでも足りない速度だけ先に落とす
   }
   if (gate && gate.half < 2 && r.v > 20) brake = 1;                   // 細い裏道へは速度を落として入る
-  const rest = r.hold > 0.7 && !r.sliding;                            // 滑り出す前に傾きを戻す
   const slide = over > (r.sliding ? 0 : 1) && Math.abs(r.f.k) > 0.004;
   const kNow = Math.max(Math.abs(r.f.k), Math.abs(ahead(r.v * 0.5).k));
   const drift = Math.abs(e) > 0.13;                                   // 狙いから流されている
   const tight = drift || kNow * r.v * r.v * (1 - follow(P, 'assist')) > gripAt(r.f, P) * P.tuckGrip * 0.75;   // タックでは曲がりきれない
-  if (slide) return { steer: Math.max(-1, Math.min(1, -e * 4)), tuck: 0, brake: 0, slide };
+  const part = carveTilt(r.v, P);
+  if (slide && !(r.sliding && e * r.slideDir > 0.12)) {                                                        // 狙いへの向きを、板の傾きの深さに置きかえる
+    const dir = r.sliding ? r.slideDir : Math.sign(r.f.k), deep = Math.max(0, Math.min(1, 0.5 - e * 3 * dir)), low = P.slideEnd + 3, T = Math.max(r.sliding ? 0 : P.slideTilt + 6, low + deep * (P.tiltCarve + P.tiltSpeed + P.tiltDig - low));
+    return { steer: dir * Math.min(1, T / (part + P.tiltDig)), tuck: 0, brake: 0, dig: 1 };
+  }
   const ff = 0.45 * r.f.k * r.v * r.v * (1 - follow(P, 'assist')) / gripAt(r.f, P);   // カーブで外へ流れる分を先に当てる
-  const lim = rest ? 0.3 : 1;
-  return { steer: Math.max(-lim, Math.min(lim, ff - e * 4)), tuck: brake || over > 0 || tight ? 0 : 1, brake, slide };
+  const lim = Math.min(1, 0.88 * P.slideTilt / part);      // 滑り出さない範囲で曲がる
+  return { steer: Math.max(-lim, Math.min(lim, ff - e * 4)), tuck: brake || over > 0 || tight ? 0 : 1, brake, dig: 0 };
 }

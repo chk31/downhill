@@ -66,7 +66,7 @@ async function boot() {
   let knows = false; try { knows = !!localStorage.getItem('downhill.trick'); } catch { /* 保存なし */ } const known = () => { if (knows) return; knows = true; try { localStorage.setItem('downhill.trick', '1'); } catch { /* 保存不可 */ } };
   const emit = (e, v) => {
     if (state !== 'ride') return; sfx[e]?.(v);
-    if (e === 'cut') say('近道', 'good');
+    if (e === 'save') say('セーフ', 'good'); if (e === 'cut') say('近道', 'good');
     if (e === 'trickOk') say(v.kind === 'flip' ? (v.n > 1 ? `フリップ ×${v.n}` : 'フリップ') : 'グラブ', 'good'); if (e === 'trickMiss') say('回しきれず', 'bad');
     if (e === 'trick') known(); if (e === 'jump' && !knows && !coaching()) say(body.classList.contains('touch') ? '空中でタップ' : '空中で Space', 'good');
     if (e === 'near') { r.nears = (r.nears || 0) + 1; say('ニアミス', 'good'); }
@@ -131,11 +131,11 @@ async function boot() {
   function tick(now) {
     requestAnimationFrame(tick); const raw = (now - last) / 1000; last = now; let dt = Math.min(0.05, Math.max(0, raw));
     if (raw < 0.2) { slow = raw > 0.024 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && dpr > 0.8) { dpr = Math.max(0.75, dpr * 0.8); slow = 0; resize(); } }      // 重い端末では解像度を下げる
-    const inp = readInput(r.slip); if (inp.start && !deckUI.shown) state === 'ride' && !r.done ? setPause(!paused) : start(); if (paused) dt = 0;
+    const inp = readInput(); if (inp.start && !deckUI.shown) state === 'ride' && !r.done ? setPause(!paused) : start(); if (paused) dt = 0;
     dt *= state === 'title' ? 0.85 : P.timeScale; if (state === 'ride' && !paused && !r.done) dt *= coach(r, inp, Math.min(0.2, raw)); else if (r.done) stopCoach(false);
     airT += ((state === 'ride' && r.air > 0 && !r.done ? P.airSlow : 1) - airT) * Math.min(1, raw * 14); dt *= airT;
     const BP = state === 'title' || r.done ? { ...P, noAssist: 0 } : P;      // デモ走行は補助つきのまま
-    if (dt > 0) { const n = Math.ceil(dt / (1 / 120)); for (let i = 0; i < n; i++) { const auto = state === 'title' || r.done, q = auto ? botInput(r, BP) : inp; if (r.done) { q.tuck = 0; q.brake = r.v > 3 ? 1 : 0; q.slide = false; if (r.s > track.len - 45) { q.brake = 1; r.v *= Math.exp(-5 * dt / n); } } step(r, q, BP, dt / n, emit); }
+    if (dt > 0) { const n = Math.ceil(dt / (1 / 120)); for (let i = 0; i < n; i++) { const auto = state === 'title' || r.done, q = auto ? botInput(r, BP) : inp; if (r.done) { q.tuck = 0; q.brake = r.v > 3 ? 1 : 0; q.dig = 0; if (r.s > track.len - 45) { q.brake = 1; r.v *= Math.exp(-5 * dt / n); } } step(r, q, BP, dt / n, emit); }
       if (state === 'title' && r.done) demo(); }
     if (r.done && state !== 'title' && dt > 0) { r.goal = (r.goal || 0) + dt; if (r.goal > 0.6) r.v *= Math.exp(-2.2 * dt); if (r.goal > 1.8 && !r.air) { r.pose = true; r.v = 0; } }      // ゴールしたら止まり、板を掲げる
     pose(dt); rider.update(r, dt, mat); fx.update(r, pos, fwd, dt, P, calm); camera(dt); world.update(pos, fwd); world.tick?.(dt); updateAudio(r, P, !paused && state !== 'title');

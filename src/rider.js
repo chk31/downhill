@@ -1,6 +1,7 @@
 // 板と乗り手。姿勢（関節位置）を混ぜて、手足は2関節IKで曲げる
 import * as THREE from '../lib/three.module.min.js';
 import { Builder, vmat } from './world.js';
+import { P } from './params.js';
 import { DW, DH, deck, drawFace } from './stickers.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 // 板ローカル: +z 進行方向, +x 左。レギュラースタンスで体は右(-x)を向く
@@ -12,6 +13,7 @@ const POSE = {
   push: { hip: [-0.02, 0.88, 0.14], chest: [-0.05, 1.24, 0.36], head: [-0.06, 1.5, 0.52], hf: [-0.35, 0.95, 0.5], hb: [0.3, 0.95, 0.1] },
 };
 // 板の向き。どちらも裏面をカメラへ向け、絵が正しい上下で読める向きにする
+const ROLL = new THREE.Matrix4();
 const quat = (x, y, z) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(...x), V(...y), V(...z)));
 const SHOW = quat([0, -1, 0], [0, 0, 1], [-1, 0, 0]).premultiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), 0.22)), LIFT = quat([0, -1, 0], [0, 0, -1], [1, 0, 0]);
 const mix = (a, b, t) => a + (b - a) * t, smooth = t => t * t * (3 - 2 * t);
@@ -36,7 +38,7 @@ export class Rider {
     this.gF = mesh(glove, this.body); this.gB = mesh(glove, this.body); this.fF = mesh(shoe, this.body); this.fB = mesh(shoe, this.body);
     this.head = mesh(b => { b.geo(new THREE.IcosahedronGeometry(0.175, 1), new THREE.Matrix4().makeScale(1, 0.98, 1.12), new THREE.Color('#e4573a')); b.box(0.26, 0.1, 0.09, 0, -0.01, 0.155, '#26303f'); b.box(0.07, 0.03, 0.34, 0, 0.165, -0.02, '#fff3da'); b.box(0.2, 0.09, 0.15, 0, -0.14, 0.06, '#f0c29c'); }, this.body);
     this.scarf = Array.from({ length: 5 }, (_, i) => limb(0.13 - i * 0.012, i % 2 ? '#fff3da' : '#1f8a8c', 0.13)); this.scarf.forEach(s => s.castShadow = false);
-    this.w = { stand: 1, tuck: 0, toe: 0, heel: 0, push: 0 }; this.J = Object.fromEntries(NAMES.map(n => [n, V()])); this.t = 0; this.lean = 0; this.grab = 0; this.goal = 0; this.up = 0; this.spin = 0;
+    this.w = { stand: 1, tuck: 0, toe: 0, heel: 0, push: 0 }; this.J = Object.fromEntries(NAMES.map(n => [n, V()])); this.t = 0; this.lean = 0; this.grab = 0; this.goal = 0; this.up = 0; this.tilt = 0; this.spin = 0;
   }
   /** 絵を貼った板の片面。絵の右がノーズ */
   deckFace(name) {
@@ -75,7 +77,8 @@ export class Rider {
     if (r.brake > 0.02) { B.lerp(V(-0.28, 0.02, 0.08), r.brake); J.hip.y -= 0.09 * r.brake; }
     // 傾き: カーブの内側へ体ごと倒す
     this.lean += (r.lean * Math.min(1, r.v / 12) * (1 - sl * 0.6) - this.lean) * e; const wob = Math.sin(t * 23) * r.wobble * 0.13;
-    this.body.rotation.z = this.lean * 0.42 + wob; this.board.rotation.z = this.lean * 0.16 + wob * 0.5; this.board.rotation.y = wob;
+    this.tilt += (Math.min(1.4, Math.abs(r.tilt) / P.slideTilt) * Math.sign(r.tilt) * Math.min(1, r.v / 8) * (1 - sl * 0.7) - this.tilt) * e;
+    this.body.rotation.z = this.lean * 0.36 + this.tilt * 0.12 + wob; this.board.rotation.z = this.tilt * 0.34 + wob * 0.5; this.board.rotation.y = wob;
     const pF = V(-0.8, 0.2, 0.7), pB = V(-0.7, 0.2, -0.25); if (w.push > 0.5 || r.brake > 0.5) pB.set(-0.4, 0, 1);
     if (gb > 0.01) { pF.lerp(V(-0.5, 0.5, 1), gb); pB.lerp(V(0.5, 0.5, 1), gb); }      // ひざが板の絵に重ならないように
     const hip = J.hip, hF = hip.clone().add(V(0, -0.03, 0.1)), hB = hip.clone().add(V(0, -0.03, -0.1));
@@ -96,6 +99,7 @@ export class Rider {
       if (this.up > 0.01) { this.board.position.y += 0.3 * this.up; if (tr?.kind === 'flip') { this.board.position.y += 0.11; this.board.rotateY(tr.dir * 1.35 * Math.sin(Math.PI * tr.u)); this.board.rotateZ(tr.dir * Math.PI * 2 * smooth(tr.u)); this.board.translateY(-0.11); } }
       if (gl > 0.01) { this.board.quaternion.slerp(LIFT, gl); this.board.position.lerp(V(0, 1.93 + Math.sin(t * 2.2) * 0.015, 0.02), gl); this.body.rotation.z *= 1 - gl; this.head.rotation.set(0, -Math.PI / 2 * gl, 0); }
     }
-    this.root.matrix.copy(m); this.root.matrixWorldNeedsUpdate = true;
+    this.root.matrix.copy(m); if (fly > 0.01 && r.mode === 'ride') this.root.matrix.multiply(ROLL.makeRotationZ(this.lean * 0.32 * fly));      // 空中では、流す側へ板ごと倒す
+    this.root.matrixWorldNeedsUpdate = true;
   }
 }

@@ -18,7 +18,7 @@ function paint(html, dir = 0, bar = 0, ok = false) {
 export function coach(r, inp, raw) {
   if (step < 0) return 1;
   const touch = document.body.classList.contains('touch'), riding = r.mode === 'ride'; let want = 1;
-  if (wait > 0) { wait -= raw; paint(step > 2 ? '<b>スライドできた！</b>傾け続けても自然に滑り出す。戻すと止まる' : '<b>いいね！</b>', 0, 1, true); if (wait <= 0 && step > 2) stopCoach(true); return slow = Math.min(1, slow + raw * 2); }
+  if (wait > 0) { wait -= raw; paint(step > 2 ? '<b>スライドできた！</b>速いときは、曲がるだけでも滑り出す。傾きを戻すと止まる' : '<b>いいね！</b>', 0, 1, true); if (wait <= 0 && step > 2) stopCoach(true); return slow = Math.min(1, slow + raw * 2); }
   if (!riding) { paint(''); return slow = 1; }
   if (step === 0) {                             // 進む。タッチは何もしなくても進むので、読む時間を取る
     const need = touch ? 2 : 0.8; if (touch) want = 0.7;
@@ -30,12 +30,12 @@ export function coach(r, inp, raw) {
   } else {                                      // スライド: 次のカーブの手前で
     let k = 0; for (let d = 0; d < r.v * 1.3 + 8; d += 4) { const f = frame(r.s + d); if (Math.abs(f.k) > Math.abs(k)) k = f.k; }
     const dir = Math.sign(k), on = Math.abs(k) > 0.004 && r.v > P.slideMin + 3;
-    if (r.sliding && !r.slip) hold += raw; else if (hold < 0.3) hold = 0;
+    if (r.sliding) hold += raw; else if (hold < 0.3) hold = 0;
     if (hold >= 0.45) { next(); wait = 3.4; return slow; }
     if (!on && !r.sliding) { view = 0; paint(''); return slow = Math.min(1, slow + raw * 2); }
     view += raw; if (view < 5) want = 0.45;      // 待ちすぎて流れを止めない
     const n = dir < 0 ? '左' : '右';
-    paint(touch ? `<b>スライド</b>${n}側をタッチしたまま、指を外へずらす` : `<b>スライド</b>${cap(dir < 0 ? '←' : '→', inp.steer * dir > 0.3)} で曲がりながら ${cap('Space', inp.slide)} を押し続ける`, touch ? dir : 0, hold / 0.45);
+    paint(touch ? `<b>スライド</b>${n}側をタッチしたまま、指を外へずらすと板が深く傾き、滑り出す` : `<b>スライド</b>${cap(dir < 0 ? '←' : '→', inp.steer * dir > 0.3)} で曲がりながら ${cap('Space', inp.dig > 0)} を押すと板が深く傾き、滑り出す`, touch ? dir : 0, hold / 0.45);
   }
   return slow += (want - slow) * Math.min(1, raw * 6);
 }
