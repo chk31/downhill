@@ -95,6 +95,7 @@ export function updateAudio(r, P, on) {
   // 空間
   const room = roomOf(r); for (const k in A.rooms) to(A.rooms[k].gain, k === room ? { alley: 0.42, tunnel: 0.6, hall: 0.55 }[k] * P.volRoom : 0, 0.12);
   for (const x of A.wall) { const near = sideType(r.idx, x.s) === 'w' ? Math.max(0.3, limit(r.idx, x.s) - r.lat * x.s) : 99; to(x.g.gain, near < 12 ? 0.85 * Math.exp(-near / 2.6) * P.volRoom : 0, 0.05); to(x.d.delayTime, Math.min(0.09, 0.0015 + near * 2 / 343), 0.05); }
+  A.me = [r.x, r.z, r.dir, P.volCar];
   // 車。近い3台だけ
   const L = []; if (P.traffic) for (const c of r.cars) if (c.on && Math.abs(c.s - r.p) < 130) { toWorld(c.s, c.lat, wp); const x = wp.x - r.x, z = wp.z - r.z; L.push([Math.hypot(x, z, 1.6), c, x, z]); } L.sort((a, b) => a[0] - b[0]); L.length = Math.min(3, L.length);
   for (const x of A.cars) if (x.car && !L.some(l => l[1] === x.car)) { x.car = null; to(x.g.gain, 0, 0.08); }
@@ -113,8 +114,17 @@ function knock(fs, dec, vol, click = 0.5, cf = 2200, at = 0) {
   if (!A) return; const t = ctx.currentTime + at, j = 0.95 + Math.random() * 0.1; fs.forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(), d = dec / (1 + i * 0.5); o.frequency.setValueAtTime(f * j * 1.15, t); o.frequency.exponentialRampToValueAtTime(f * j, t + 0.02); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol / (i + 1), t + 0.002); g.gain.exponentialRampToValueAtTime(0.0005, t + d); o.connect(g).connect(A.fx); o.start(t); o.stop(t + d); });
   const n = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); n.buffer = A.white; b.type = 'bandpass'; b.frequency.value = cf; b.Q.value = 0.8; g.gain.setValueAtTime(vol * click, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.035); n.connect(b).connect(g).connect(A.fx); n.start(t, Math.random() * 3, 0.05);
 }
+// クラクション。tone: 重ねる音の高さ / wave: 音色 / cut: こもり方 / at: 鳴らす [開始, 長さ]
+const HORN = { car: { tone: [415, 523], wave: 'sawtooth', cut: 2100, at: [[0, 0.16], [0.23, 0.55]] }, tuktuk: { tone: [330, 392], wave: 'square', cut: 1500, at: [[0, 0.1], [0.15, 0.1], [0.3, 0.32]] }, scooter: { tone: [610, 622], wave: 'square', cut: 2600, at: [[0, 0.11], [0.17, 0.26]] }, packet: { tone: [740, 1110], wave: 'square', cut: 3200, at: [[0, 0.07], [0.1, 0.07], [0.2, 0.28]] }, tube: { tone: [185, 233], wave: 'sawtooth', cut: 1100, at: [[0, 0.2], [0.28, 0.5]] } };
+/** すれ違った車が、後ろへ遠ざかりながら鳴らす */
+function honk(car) {
+  if (!A?.me) return; const [x, z, dir, vol] = A.me, k = HORN[carKind(car)], t = ctx.currentTime + 0.03, w = toWorld(car.s, car.lat, {}) || {}, dx = (w.x ?? x) - x, dz = (w.z ?? z) - z, side = (-dx * Math.cos(dir) + dz * Math.sin(dir)) / Math.max(1.5, Math.hypot(dx, dz)), end = k.at.at(-1)[0] + k.at.at(-1)[1];
+  const lp = ctx.createBiquadFilter(), g = ctx.createGain(), p = ctx.createStereoPanner(); lp.type = 'lowpass'; lp.Q.value = 2.2; lp.frequency.setValueAtTime(k.cut * 1.3, t); lp.frequency.exponentialRampToValueAtTime(k.cut * 0.55, t + end); p.pan.setValueAtTime(Math.max(-0.9, Math.min(0.9, side)), t); p.pan.linearRampToValueAtTime(side * 0.35, t + end); lp.connect(g).connect(p); p.connect(A.dry); p.connect(A.send); g.gain.setValueAtTime(0, t);
+  const loud = 1.5 * vol, fade = q => loud / (1 + q * 1.5); for (const [a, d] of k.at) { g.gain.setValueAtTime(0, t + a); g.gain.linearRampToValueAtTime(fade(a), t + a + 0.012); g.gain.linearRampToValueAtTime(fade(a + d) * 0.85, t + a + d - 0.03); g.gain.linearRampToValueAtTime(0, t + a + d); }
+  for (const f of k.tone) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = k.wave; og.gain.value = 1 / k.tone.length; o.frequency.setValueAtTime(f * 1.03, t); o.frequency.exponentialRampToValueAtTime(f * 0.9, t + end); o.connect(og).connect(lp); o.start(t); o.stop(t + end + 0.05); }
+}
 export const sfx = {
-  near: () => { blip(520, 1040, 0.22, 0.22); blip(780, 1560, 0.3, 0.12); }, scrape: () => { blip(300, 90, 0.25, 0.4, 'sawtooth'); blip(1900, 700, 0.16, 0.14, 'square'); }, cone: () => blip(240, 80, 0.18, 0.5, 'triangle'),
+  near: car => { if (car) { honk(car); blip(780, 1560, 0.26, 0.09); return; } blip(520, 1040, 0.22, 0.22); blip(780, 1560, 0.3, 0.12); }, scrape: () => { blip(300, 90, 0.25, 0.4, 'sawtooth'); blip(1900, 700, 0.16, 0.14, 'square'); }, cone: () => blip(240, 80, 0.18, 0.5, 'triangle'),
   trick: k => k === 'flip' ? blip(420, 1500, 0.2, 0.2, 'triangle') : blip(300, 760, 0.16, 0.2, 'triangle'), trickOk: () => { blip(660, 1320, 0.2, 0.24); blip(990, 1980, 0.26, 0.12); }, trickMiss: () => blip(260, 110, 0.2, 0.3, 'sawtooth'),
   jump: () => knock([240, 540, 980], 0.09, 0.42, 1, 3000), land: () => { knock([92, 205, 430], 0.2, 0.8, 0.9, 1700); knock([110, 240, 500], 0.14, 0.45, 0.8, 2100, 0.028); }, step: (k = 1) => knock([118, 265, 560], 0.085, 0.2 + 0.4 * k, 0.8, 1900),
   bail: () => { knock([80, 190, 400], 0.3, 0.8, 1, 1200); knock([210, 470, 900], 0.14, 0.5, 1, 2400, 0.13); knock([190, 420, 860], 0.12, 0.35, 1, 2400, 0.29); }, split: () => { blip(660, 662, 0.18, 0.22); setTimeout(() => blip(990, 992, 0.3, 0.22), 110); }, finish: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => blip(f, f * 1.002, 0.6, 0.25), i * 120)),

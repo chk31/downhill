@@ -110,6 +110,7 @@ export function step(r, inp, P, dt, emit = () => {}) {
   let a = G * f.grade * Math.cos(rel) * P.slopeMul * (track.course.pull || 1) - P.rolling - drag * r.v * r.v;
   a -= P.slideFriction * full(P.slipFriction) * Math.abs(sb) + P.carveScrub * Math.abs(r.lean) * gripA + P.brake * r.brake;
   if (r.stair) a -= stairs.drag(r);
+  const rough = cutAt(r.idx)?.rough; if (rough) a -= P.trailDrag * rough * Math.min(1, r.v / 8);      // 荒れた山道は転がりが重い
   if (flying) a = -drag * r.v * r.v;
   if (pushing && !flying) a += P.pushAccel;
   const by = beside(r), out = by ? Math.min(by.own, by.other) : /[fg]/.test(sideType(r.idx, r.lat < 0 ? -1 : 1)) ? 0 : Math.abs(r.lat) - f.half;
@@ -217,7 +218,7 @@ function traffic(r, P, dt, emit) {
     if (r.mode !== 'ride' || r.idx >= track.n) continue;
     const ds = c.s - r.p, dl = Math.abs(c.lat - r.lat);
     if (r.air < 1.5 && Math.abs(ds) < hl && dl < hw) crash(r, P, emit, track.course.words.car);
-    else if (ds < 0 && !c.passed) { c.passed = true; if (dl < hw + 1.8 && r.v > 12) nearMiss(r, P, emit); }
+    else if (ds < 0 && !c.passed) { c.passed = true; if (dl < hw + 1.8 && r.v > 12) nearMiss(r, P, emit, c); }
   }
   if (P.obstacles && r.mode === 'ride' && r.idx < track.n) for (const c of r.cones) {
     if (c.hit || Math.abs(c.s - r.p) > 4) continue;
@@ -226,4 +227,4 @@ function traffic(r, P, dt, emit) {
     else if (c.s < r.p && !c.passed) { c.passed = true; if (dl < 1.3 && r.v > 12 && r.p - r.near > 15) { r.near = r.p; nearMiss(r, P, emit); } }
   }
 }
-function nearMiss(r, P, emit) { r.flow = Math.min(1, r.flow + P.flowNear); emit('near'); }
+function nearMiss(r, P, emit, car) { r.flow = Math.min(1, r.flow + P.flowNear); emit('near', car); }
