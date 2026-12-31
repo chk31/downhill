@@ -29,7 +29,8 @@ export class Recorder {
 }
 export class Ghost {
   constructor(scene) { this.scene = scene; this.rows = null; this.time = 0; this.rider = null; this.m = new THREE.Matrix4(); this.a = new THREE.Vector3(); this.b = new THREE.Vector3(); this.c = new THREE.Vector3(); }
-  load(g) {
+  load(g, board = 'standard') {
+    if (g && this.rider && this.board !== board) { this.rider.deck.set(board); this.dress(); } this.board = board;
     this.rows = null; this.hide(); try { if (g) { this.rows = unpack(g); this.time = g.time; if (this.rows.length < 3) this.rows = null; } } catch { this.rows = null; }
     if (this.rows) { let top = -1e9; this.far = this.rows.map(f => top = Math.max(top, f.p)); }
   }
@@ -38,8 +39,11 @@ export class Ghost {
   at(p) { const f = this.far; let a = 0, b = f.length - 1; if (p <= f[0]) return 0; if (p >= f[b]) return this.time; while (b - a > 1) { const m = (a + b) >> 1; if (f[m] < p) a = m; else b = m; } return Math.min(this.time, (a + (p - f[a]) / Math.max(1e-6, f[b] - f[a])) / HZ); }
   gap(r) { return this.rows && r.started && !r.done ? r.time - this.at(r.p) : null; }
   make() {
-    const r = this.rider = new Rider(this.scene, 'standard'); this.mat = new THREE.MeshBasicMaterial({ color: '#dff6ff', transparent: true, opacity: 0.35, side: THREE.DoubleSide });
-    r.root.traverse(o => { if (o.isMesh) { o.material = this.mat; o.castShadow = o.receiveShadow = false; o.renderOrder = 3; } });
+    this.rider = new Rider(this.scene, this.board); this.mat = new THREE.MeshBasicMaterial({ color: '#dff6ff', transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+    this.dress();
+  }
+  dress() {
+    this.rider.root.traverse(o => { if (o.isMesh) { o.material = this.mat; o.castShadow = o.receiveShadow = false; o.renderOrder = 3; } });
   }
   update(t, dt, me, cam, on) {
     if (!on || !this.rows || t <= 0 || t >= this.time) { this.hide(); return; } if (!this.rider) this.make();

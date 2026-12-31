@@ -28,7 +28,7 @@ export function initTuner(api) {
   document.getElementById('p-copy').onclick = () => copy(JSON.stringify(P, null, 1), '全定数をコピーしました');
   document.getElementById('p-load').onclick = () => { try { const n = applyParams(parseText(io.value)); all(); saveParams(); say(n ? `${n}項目を読み込みました` : '読み込める項目がありません'); } catch { say('読み込めません。下の欄を確認してください'); } };
   document.getElementById('p-reset').onclick = () => { io.value = JSON.stringify(P, null, 1); Object.assign(P, DEFAULTS); all(); saveParams(); say('初期値に戻しました。直前の値は下の欄にあります'); };
-  document.getElementById('p-best').onclick = () => { api.clearBest(); say('ベスト記録を消しました'); };
+  document.getElementById('p-best').onclick = () => { api.clearBest(); say('このコース・このボードのベストとゴーストを消しました'); };
   const spots = list => document.getElementById('jumps').replaceChildren(...list.map(([name, q]) => { const b = $('button', { type: 'button', textContent: name }); b.dataset.jump = q; b.onclick = () => { api.jump(q); b.blur(); }; return b; }));
   document.getElementById('tuner-close').onclick = () => toggle(false);
   all();
