@@ -23,12 +23,13 @@ export function tune(P, id) {
   const { mul, add } = boardOf(id), o = { ...P }; for (const k in mul) o[k] *= mul[k]; for (const k in add) o[k] += add[k];
   o.slideTilt = Math.max(o.slideTilt, 6); o.slideEnd = Math.min(Math.max(o.slideEnd, 3), o.slideTilt - 3); o.tuckGrip = Math.min(1, o.tuckGrip); o.slideAngle = Math.min(90, o.slideAngle); o.airControl = Math.min(1, o.airControl); return o;
 }
-/** 選ぶ画面の6本の棒（0〜10、スタンダードが5）。実際の補正値から計算する */
+/** 選ぶ画面の4本の棒（0〜10、スタンダードが5）。近い性能をまとめ、実際の補正値から計算する */
 export function stats(id) {
   const D = DEFAULTS, t = tune(D, id), up = k => Math.log2(t[k] / D[k]), bar = v => Math.max(1, Math.min(10, 5 + v));
-  return [['最高速', bar(-up('dragTuck') * 9)], ['曲がり', bar(up('grip') * 5 + up('leanRate') * 2.5)],
-    ['カーブの速度残り', bar(-up('carveScrub') * 3.5)], ['スライドの速度残り', bar(-up('slideFriction') * 3.5)],
-    ['安定', bar((t.wobbleStart - D.wobbleStart) * 0.36)], ['ジャンプ', bar((up('jumpPop') + up('airShift') - up('jumpGravity')) * 1.8)]];
+  return [['スピード', bar((t.wobbleStart - D.wobbleStart) * 0.17 - up('dragTuck') * 5)],      // 最高速と、高速での安定
+    ['カーブ', bar(up('grip') * 4 + up('leanRate') * 1.5 - up('carveScrub') * 1.2)],      // 曲がる力、切り返し、曲がったときの速度残り
+    ['スライド', bar((D.slideTilt - t.slideTilt) * 0.15 - up('slideFriction') * 2.6)],      // 入りやすさと、滑ったときの速度残り
+    ['ジャンプ', bar((up('jumpPop') + up('airShift') - up('jumpGravity')) * 1.8)]];
 }
 const KEY = 'downhill.board';
 export const loadBoard = () => { try { return boardOf(localStorage.getItem(KEY)).id; } catch { return 'standard'; } };
