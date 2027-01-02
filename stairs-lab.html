@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>階段テスト</title>
+<meta name="claude:search" content="ダウンヒルスケートボードゲームの階段の挙動を試し比べるテストページ。今の階段と試作4種（吸いつき、ガタガタ、ドスン、踏み外し）を切り替え、テスト用の坂か本編の階段、ゆれの強さ、入る速さを選んで、階段の区間だけをくり返し走る。">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="lab/lab.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="view" aria-label="ゲーム画面"></canvas>
+  <p id="loading">峠をつくっています…</p>
+
+  <section id="title" hidden>
+    <h1>ダウンヒル</h1>
+    <div id="courses" role="group" aria-label="コース"></div>
+    <p class="lead" id="lead"></p>
+    <div class="go"><button id="b-start" class="main">走る</button><button id="b-deck">ボード</button><button id="b-lesson">操作の説明つきで走る</button></div>
+    <dl class="keys">
+      <div><dt>← →</dt><dd>曲がる。速いほど板が傾き、傾ききるとスライド</dd></div>
+      <div><dt>↑</dt><dd>タックで加速。曲がりにくくなる</dd></div>
+      <div><dt>Space</dt><dd>曲がりながら押すと深く傾く。よく曲がり、滑りやすい</dd></div>
+      <div><dt>空中で</dt><dd>← → で板をつかみ、横へ動く。Space で板を回す</dd></div>
+      <div><dt>↓</dt><dd>フットブレーキ</dd></div>
+      <div><dt>R / Esc</dt><dd>最初から / 一時停止</dd></div>
+    </dl>
+    <p class="tip">速度が黄色になったら、曲がりきれない合図。スライドで抜けよう。</p>
+    <p class="touchhelp">画面の左右をタッチでその方向へ曲がる。触れたまま指を外へずらすと板が深く傾き、よく曲がってスライドに移りやすい。内へ戻すと浅くなる。離すとタックで加速、両側タッチでブレーキ。ジャンプ中はタップで板をつかみ、ずらすと板を回す。触れた側へ空中でも動ける。</p>
+  </section>
+
+  <section id="deck" hidden aria-label="ボード">
+    <header><h2>ボード</h2><div class="seg"><button id="tab-pick" aria-pressed="true">選ぶ</button><button id="tab-art" aria-pressed="false">飾る</button></div><button id="deck-done" class="main">できた</button></header>
+    <div id="pick">
+      <canvas id="pick-view" aria-label="選んだボードの見本"></canvas>
+      <div id="pick-info"><h3 id="pick-name" aria-live="polite"></h3><p id="pick-lead"></p><dl id="pick-stats"></dl><p class="gb"><b>得意</b><span id="pick-good"></span></p><p class="gb"><b>苦手</b><span id="pick-bad"></span></p></div>
+      <div id="pick-list" role="group" aria-label="ボードの種類"></div>
+    </div>
+    <div class="row"><div class="seg"><button id="deck-bottom" aria-pressed="true">裏面</button><button id="deck-top" aria-pressed="false">表面</button></div></div>
+    <canvas id="deck-view" tabindex="0" aria-label="板。ステッカーを動かせる"></canvas>
+    <p id="deck-msg" role="status"></p>
+    <div id="deck-tools"><label>大きさ<input id="deck-size" type="range" min="0.3" max="6" step="0.05"></label><label>向き<input id="deck-turn" type="range" min="-180" max="180" step="1"></label><div id="deck-color" class="sw"></div><div class="row"><button id="deck-up">いちばん上へ</button><button id="deck-copy">増やす</button><button id="deck-del">はがす</button></div></div>
+    <div id="deck-list"></div>
+    <div class="row"><form id="deck-text"><input id="deck-word" maxlength="16" placeholder="好きな文字" aria-label="文字のステッカー"><button>文字を貼る</button></form><button id="deck-pic">画像を貼る</button><input id="deck-file" type="file" accept="image/*" hidden></div>
+    <div class="row"><span>板の色</span><div id="deck-base" class="sw"></div><button id="deck-clear">全部はがす</button></div>
+  </section>
+
+  <section id="hud" hidden>
+    <div class="top"><b id="time">0:00.00</b><span id="split"></span></div>
+    <div id="prog" aria-hidden="true"><i></i></div>
+    <p id="msg" role="status"></p>
+    <div id="coach" hidden><p id="coach-text" aria-live="polite"></p><button id="coach-skip">飛ばす</button><i><em id="coach-bar"></em></i></div>
+    <i id="finger" aria-hidden="true"></i>
+    <div class="wob"><span>ふらつき</span><i><em id="wob"></em></i></div>
+    <div class="spd"><p><b id="speed">0</b><span>km/h</span></p><div class="flow"><span>FLOW</span><i><em id="flow"></em></i></div><span id="miss">ノーミス</span></div>
+    <button id="b-pause" aria-label="一時停止"><i></i><i></i></button>
+    <div id="touch"><i id="leanL" class="lean"></i><i id="leanR" class="lean"></i></div>
+  </section>
+
+  <section id="pause" class="sheet" hidden><h2>一時停止</h2><div class="go"><button id="b-resume" class="main">続ける</button><button id="b-restart">最初から</button><button id="b-select">コース選択</button></div></section>
+
+  <section id="result" class="sheet" hidden>
+    <h2 id="r-head">ゴール</h2><p id="r-time"></p><p id="r-best"></p>
+    <dl><div><dt>最高速度</dt><dd><b id="r-top"></b> km/h</dd></div><div><dt>転倒</dt><dd><b id="r-miss"></b> 回</dd></div><div><dt>ニアミス</dt><dd><b id="r-near"></b> 回</dd></div></dl>
+    <p id="r-board"></p>
+    <div class="go"><button id="b-again" class="main">もう一度</button><button id="b-title">コース選択</button></div>
+  </section>
+  <button id="open-tuner" aria-expanded="false" aria-controls="tuner">調整 <kbd>Tab</kbd></button>
+</main>
+
+<aside id="tuner" hidden aria-label="開発パネル">
+  <header><h2>走りの調整</h2><div><button id="p-export">書き出す</button> <button id="tuner-close">閉じる</button></div></header>
+  <pre id="live"></pre>
+  <div class="jumps"><span>ここから走る</span><div id="jumps"></div></div>
+  <div id="tuner-body"></div>
+  <div class="io"><div><button id="p-copy">全部コピー</button><button id="p-load">下の欄を読み込む</button><button id="p-reset">全部初期値</button><button id="p-best">ベスト記録を消す</button></div><p id="tuner-msg" role="status"></p><textarea id="io" rows="4" spellcheck="false" aria-label="書き出した値" placeholder="書き出した値がここに出ます。貼り付けて読み込むこともできます"></textarea><small>変更はこのブラウザに自動保存されます。</small></div>
+</aside>
+<aside id="lab" class="open" aria-label="階段の試し比べ">
+  <div class="l-head"><div id="l-sys" class="seg" role="group" aria-label="階段の種類"></div><button id="l-more" type="button" aria-expanded="true">設定</button></div>
+  <p id="l-note" aria-live="polite"></p>
+  <div class="more"><div><b>場所</b><div id="l-place" class="seg" role="group" aria-label="場所"></div></div><div><b>ゆれ</b><div id="l-sway" class="seg" role="group" aria-label="ゆれの強さ"></div></div><div><b>入る速さ</b><div id="l-speed" class="seg" role="group" aria-label="入る速さ"></div></div></div>
+  <div class="foot"><button id="l-again" type="button">もう一度</button><span id="l-last"></span></div>
+</aside>
+<script type="module" src="src/main.js"></script>
+<script type="module" src="lab/lab.js"></script>
+</body>
+</html>

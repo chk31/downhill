@@ -1,0 +1,13 @@
+body.labbing #title,body.labbing #result,body.labbing #time,body.labbing #split,body.labbing #open-tuner,body.labbing #prog{display:none!important}
+#lab{position:fixed;z-index:20;left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));width:min(430px,calc(100vw - 20px));padding:10px;border-radius:10px;background:#fff6e3f2;color:#17363d;font-size:14px;display:grid;gap:8px;touch-action:manipulation}
+#lab p{margin:0;line-height:1.5}#lab .l-head,#lab .foot{display:flex;gap:8px;align-items:flex-start}#lab .foot{align-items:center;flex-wrap:wrap}#lab .l-head .seg{flex:1}
+#lab .seg{display:flex;flex-wrap:wrap;gap:4px;background:none;border-radius:0;overflow:visible}
+#lab button{min-height:40px;padding:6px 10px;border:0;border-radius:6px;background:#eadfc6;color:#17363d;font:700 13px/1.2 "Zen Kaku Gothic New",sans-serif;cursor:pointer}
+#lab button[aria-pressed=true]{background:#17363d;color:#fff6e3}#l-again{background:#d8492f!important;color:#fff!important}#lab button:focus-visible{outline:3px solid #ffc247;outline-offset:1px}
+#lab .more{display:none;gap:8px}#lab.open .more{display:grid}#lab .more>div{display:grid;grid-template-columns:4.6em 1fr;align-items:center;gap:6px}
+#lab #l-last{font-weight:700}
+body.labbing #b-pause{display:none}@media(max-width:600px){#lab{font-size:13px}}
+@media(max-height:480px){#lab{width:min(380px,46vw);padding:8px;gap:6px}#lab button{min-height:36px;padding:4px 8px;font-size:12px}#lab:not(.open) #l-note{display:none}}
+#lab:not(.open) #l-note{display:none}#lab:not(.open){background:#fff6e3cc;gap:6px;padding:8px}
+@media(max-width:600px){body.labbing #msg{top:33%}#lab #l-sys button{padding:6px 8px}}
+@media(max-width:600px){body.labbing.touch .spd{transform:translateY(150px)}}
